@@ -31,7 +31,7 @@ Whether you're looking for an AI girlfriend, an AI boyfriend, or just a caring v
 
 WHY PEOPLE LOVE AMOURA
 
-On-Device AI - Every conversation runs locally using an on-device AI model (Gemma 4). No internet required to chat, no servers involved, nothing about your conversations ever leaves your phone.
+On-Device AI - Every conversation runs locally using an on-device AI model (Gemma 4). No internet required to chat, no servers involved, nothing about your conversations leaves your phone unless you choose to report a message.
 
 Choose Your Companion - Girlfriend, boyfriend, or partner. Pick their name, appearance, personality traits, and communication style.
 
