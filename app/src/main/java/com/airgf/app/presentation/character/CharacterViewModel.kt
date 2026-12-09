@@ -70,7 +70,7 @@ class CharacterViewModel @Inject constructor(
     private val greetingPrompts = listOf(
         "Say a short sweet greeting to your partner.",
         "Give your partner a compliment.",
-        "Tell your partner something flirty.",
+        "Tell your partner something kind.",
         "Ask your partner how their day is going.",
         "Say something cute and playful.",
     )

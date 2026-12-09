@@ -52,7 +52,8 @@ class BuildSystemPromptUseCaseTest {
         assertTrue(prompt.contains(RelationshipType.ROMANTIC.description))
         assertTrue(prompt.contains(PersonalityTrait.ROMANTIC.promptFragment))
         assertTrue(prompt.contains(PersonalityTrait.PLAYFUL.promptFragment))
-        assertTrue(prompt.contains("MODE: Adult Romantic/Flirty"))
+        assertTrue(prompt.contains("MODE: Sweet/Wholesome"))
+        assertTrue(!prompt.contains("Adult Romantic"))
         assertTrue(prompt.contains("Additional personality: She loves stargazing."))
         assertTrue(prompt.contains("Your partner enjoys: music, games."))
     }

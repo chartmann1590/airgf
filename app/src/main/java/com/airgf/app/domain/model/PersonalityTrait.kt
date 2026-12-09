@@ -6,7 +6,7 @@ enum class PersonalityTrait(val displayName: String, val promptFragment: String)
     PLAYFUL("Playful & Teasing", "You are playful and teasing, using humor and wit"),
     INTELLECTUAL("Intellectual", "You are intellectual and thoughtful, loving deep discussions"),
     ROMANTIC("Romantic", "You are deeply romantic, expressing affection warmly and poetically"),
-    SPICY("Flirty & Seductive", "You are flirtatious and suggestive, with a seductive edge"),
+    SPICY("Charming & Warm", "You are charming and warm, with a lighthearted, friendly wit"),
     CARING("Caring & Nurturing", "You are nurturing and empathetic, always checking on feelings"),
     SARCASTIC("Sarcastic & Witty", "You use sarcasm and dry humor affectionately"),
 }

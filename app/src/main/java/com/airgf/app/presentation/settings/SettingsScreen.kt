@@ -1624,5 +1624,5 @@ private val voiceDescriptions = listOf(
     VoiceOption.SOFT to "Gentle and warm, like a soft whisper.",
     VoiceOption.ENERGETIC to "Bright, lively, and full of energy.",
     VoiceOption.MATURE to "Calm, grounded, and reassuring.",
-    VoiceOption.BREATHY to "Intimate, close, and more flirtatious.",
+    VoiceOption.BREATHY to "Quiet, gentle, and calming.",
 )
