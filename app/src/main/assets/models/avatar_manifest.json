@@ -6,7 +6,10 @@
     "thumbnailAssetPath": "models/thumb_ariadna.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 6632464,
-    "legacyNames": ["ANIME_CUTE", "STYLIZED_SOFT"],
+    "legacyNames": [
+      "ANIME_CUTE",
+      "STYLIZED_SOFT"
+    ],
     "status": "bundled_present"
   },
   {
@@ -16,17 +19,10 @@
     "thumbnailAssetPath": "models/thumb_gracy_lee.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 3291488,
-    "legacyNames": ["REALISTIC_WARM", "REALISTIC_JAPANESE"],
-    "status": "bundled_present"
-  },
-  {
-    "template": "CATWOMAN",
-    "displayName": "Catwoman",
-    "modelAssetPath": "models/catwoman.glb",
-    "thumbnailAssetPath": "models/thumb_catwoman.webp",
-    "deliveryMode": "BUNDLED",
-    "expectedSizeBytes": 10783560,
-    "legacyNames": ["ANIME_COOL", "STYLIZED_PUNK"],
+    "legacyNames": [
+      "REALISTIC_WARM",
+      "REALISTIC_JAPANESE"
+    ],
     "status": "bundled_present"
   },
   {
@@ -36,7 +32,9 @@
     "thumbnailAssetPath": "models/thumb_priya.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 15361276,
-    "legacyNames": ["REALISTIC_VIETNAMESE"],
+    "legacyNames": [
+      "REALISTIC_VIETNAMESE"
+    ],
     "status": "bundled_present"
   },
   {
@@ -46,7 +44,10 @@
     "thumbnailAssetPath": "models/thumb_alina.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 93615484,
-    "legacyNames": ["REALISTIC_ELEGANT", "REALISTIC_FILIPINO"],
+    "legacyNames": [
+      "REALISTIC_ELEGANT",
+      "REALISTIC_FILIPINO"
+    ],
     "status": "bundled_present"
   },
   {
@@ -66,7 +67,9 @@
     "thumbnailAssetPath": "models/thumb_ruby.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 100693496,
-    "legacyNames": ["REALISTIC_AMERICAN"],
+    "legacyNames": [
+      "REALISTIC_AMERICAN"
+    ],
     "status": "bundled_present"
   },
   {
@@ -80,32 +83,12 @@
     "status": "bundled_present"
   },
   {
-    "template": "BEACH_BABE",
-    "displayName": "Beach Babe",
-    "modelAssetPath": "models/bouncy_beach_babe_walking_in_bikini_animated.glb",
-    "thumbnailAssetPath": "models/thumb_beach_babe.webp",
-    "deliveryMode": "BUNDLED",
-    "expectedSizeBytes": 87894744,
-    "legacyNames": [],
-    "status": "bundled_present"
-  },
-  {
     "template": "NISHA_OFFICE",
     "displayName": "Nisha Office",
     "modelAssetPath": "models/indian_office_woman.glb",
     "thumbnailAssetPath": "models/thumb_nisha_office.webp",
     "deliveryMode": "BUNDLED",
     "expectedSizeBytes": 16356492,
-    "legacyNames": [],
-    "status": "bundled_present"
-  },
-  {
-    "template": "INDIAN_HOODIE",
-    "displayName": "Indian Hoodie",
-    "modelAssetPath": "models/indian_teenager__woman_in__hoodie.glb",
-    "thumbnailAssetPath": "models/thumb_indian_hoodie.webp",
-    "deliveryMode": "BUNDLED",
-    "expectedSizeBytes": 21196744,
     "legacyNames": [],
     "status": "bundled_present"
   },

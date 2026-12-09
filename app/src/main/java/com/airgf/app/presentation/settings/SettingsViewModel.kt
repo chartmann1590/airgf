@@ -1,4 +1,4 @@
-﻿package com.airgf.app.presentation.settings
+package com.airgf.app.presentation.settings
 
 import android.app.Activity
 import com.airgf.app.ads.ConsentManager
@@ -105,6 +105,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setSpicyMode(enabled: Boolean) {
+        if (enabled && !com.airgf.app.core.FeatureFlags.ROMANCE_MODE_ENABLED) return
         if (enabled && (_state.value.userProfile?.age ?: 0) < MINIMUM_AGE) {
             viewModelScope.launch { _events.emit(SettingsEvent.ShowMessage("Romance mode is available only to adults 18 and older.")) }
             return

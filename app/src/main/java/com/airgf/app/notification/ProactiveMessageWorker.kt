@@ -30,6 +30,7 @@ class ProactiveMessageWorker @AssistedInject constructor(
     private val detectEmotionUseCase: DetectEmotionUseCase,
     private val llmEngine: LlmEngine,
     private val notificationManager: GfNotificationManager,
+    private val contentSafetyPolicy: com.airgf.app.safety.ContentSafetyPolicy,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -71,6 +72,8 @@ class ProactiveMessageWorker @AssistedInject constructor(
 
             val (cleanText, emotion) = detectEmotionUseCase(rawResponse)
             if (cleanText.isBlank()) return Result.success()
+            // Never put anything the safety filter rejects into a notification.
+            if (!contentSafetyPolicy.classify(cleanText).allowed) return Result.success()
 
             val conversationId = chatRepository.getOrCreateConversation()
             val proactiveMessage = Message(
@@ -79,7 +82,7 @@ class ProactiveMessageWorker @AssistedInject constructor(
                 isUser = false,
                 timestamp = System.currentTimeMillis(),
                 emotion = emotion,
-                isSpicyMode = gfProfile.spicyModeEnabled,
+                isSpicyMode = false,
             )
 
             chatRepository.insertMessage(proactiveMessage)

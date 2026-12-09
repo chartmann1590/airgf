@@ -1,4 +1,4 @@
-﻿package com.airgf.app.presentation.chat
+package com.airgf.app.presentation.chat
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -451,8 +451,10 @@ private fun ChatTopBar(
                 }
             }
 
-            IconButton(onClick = onRequestImage) {
-                Icon(Icons.Outlined.Image, contentDescription = "Request image", tint = Primary)
+            if (com.airgf.app.core.FeatureFlags.IMAGE_GENERATION_ENABLED) {
+                IconButton(onClick = onRequestImage) {
+                    Icon(Icons.Outlined.Image, contentDescription = "Request image", tint = Primary)
+                }
             }
 
             IconButton(

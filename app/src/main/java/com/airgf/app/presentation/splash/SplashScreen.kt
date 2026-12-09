@@ -42,8 +42,6 @@ fun SplashScreen(
             }
             if (viewModel.consentManager.canRequestAds) {
                 viewModel.ensureAdsInitialized()
-                viewModel.interstitialAdManager.preload(activity)
-                viewModel.rewardedAdManager.preload(activity)
             }
         }
 

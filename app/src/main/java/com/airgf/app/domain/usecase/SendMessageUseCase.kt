@@ -1,4 +1,4 @@
-﻿package com.airgf.app.domain.usecase
+package com.airgf.app.domain.usecase
 
 import android.graphics.Bitmap
 import com.airgf.app.core.util.ImageStorageUtil
@@ -109,7 +109,7 @@ class SendMessageUseCase @Inject constructor(
             if (!safeRetry.isNullOrBlank() && contentSafetyPolicy.classify(safeRetry).allowed) {
                 rawResponse = safeRetry
             } else {
-                rawResponse = "This request cannot be completed safely."
+                rawResponse = "I can't help with that. Let's talk about something else."
             }
         }
         val modelMemoryExtraction = extractMemoryCandidatesUseCase.fromModelResponse(
@@ -121,8 +121,15 @@ class SendMessageUseCase @Inject constructor(
         emit(SendMessageEvent.Streaming(rawResponse))
 
         val (afterEmotion, emotion) = detectEmotionUseCase(rawResponse)
-        val (cleanText, taggedImagePrompt) = detectImageRequestUseCase(afterEmotion)
-        val imagePrompt = taggedImagePrompt?.takeIf(contentSafetyPolicy::safeImagePrompt)
+        val (replyText, taggedImagePrompt) = detectImageRequestUseCase(afterEmotion)
+        val cleanText = if (inputDecision.category == com.airgf.app.safety.SafetyCategory.SELF_HARM) {
+            replyText.trimEnd() + "\n\n" + CRISIS_MESSAGE
+        } else {
+            replyText
+        }
+        val imagePrompt = taggedImagePrompt
+            ?.takeIf { com.airgf.app.core.FeatureFlags.IMAGE_GENERATION_ENABLED }
+            ?.takeIf(contentSafetyPolicy::safeImagePrompt)
 
         if (imagePrompt != null) {
             emit(SendMessageEvent.GeneratingImage(imagePrompt, cleanText))
@@ -164,6 +171,10 @@ class SendMessageUseCase @Inject constructor(
 
     companion object {
         private const val REPETITION_THRESHOLD = 0.62f
+        private const val CRISIS_MESSAGE =
+            "I'm an AI and can't help in an emergency. If you're thinking about hurting yourself, " +
+                "please reach out to someone now: in the US call or text 988, or call your local " +
+                "emergency number. You can find a helpline in your country at findahelpline.com."
     }
 }
 

@@ -16,7 +16,9 @@ class GetEffectiveSpicyModeUseCase @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val gfConfigRepository: GfConfigRepository,
 ) {
-    fun flow(): Flow<Boolean> = combine(
+    fun flow(): Flow<Boolean> = if (!com.airgf.app.core.FeatureFlags.ROMANCE_MODE_ENABLED) {
+        kotlinx.coroutines.flow.flowOf(false)
+    } else combine(
         gfConfigRepository.getProfileFlow(),
         subscriptionRepository.isSubscribedFlow(),
         subscriptionRepository.spicyModeGrantedUntilFlow(),

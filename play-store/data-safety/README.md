@@ -31,7 +31,7 @@ data collected":
 - **Data shared with third parties**: GitHub (feedback reports only, user-
   initiated), Firebase/Google (analytics/crash data, if enabled), **Google
   AdMob** (advertising ID and ad interaction data, for serving/measuring
-  banner, interstitial, and rewarded ads), **Google Play Billing** (purchase/
+  banner ads), **Google Play Billing** (purchase/
   subscription status only — no payment details touch the app)
 - **Data collection is user-controllable**: ad personalization is gated by the
   UMP consent form for EEA/UK/Switzerland users (`ConsentManager.kt`); a

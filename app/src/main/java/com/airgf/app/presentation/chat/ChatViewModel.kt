@@ -1,4 +1,4 @@
-﻿package com.airgf.app.presentation.chat
+package com.airgf.app.presentation.chat
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -313,10 +313,10 @@ class ChatViewModel @Inject constructor(
 
     fun toggleSpicyMode() {
         val gf = _state.value.gfProfile ?: return
-        val enabling = !gf.spicyModeEnabled
+        val enabling = !gf.spicyModeEnabled && com.airgf.app.core.FeatureFlags.ROMANCE_MODE_ENABLED
         viewModelScope.launch {
             if (enabling && !subscriptionRepository.isSubscribed()) {
-                _state.update { it.copy(error = "Spicy Mode needs a subscription or ad credits - unlock it in Settings.") }
+                return@launch
                 return@launch
             }
             val updated = gf.copy(spicyModeEnabled = enabling)

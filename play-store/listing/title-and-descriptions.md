@@ -12,13 +12,13 @@ Keep it in sync if you edit copy by hand.
 
 ## App name (30 char max)
 ```
-Amoura - AI Girlfriend App
+Amoura - AI Companion Chat
 ```
 (26 chars)
 
 ## Short description (80 char max)
 ```
-AI girlfriend & AI boyfriend chat companion - private, on-device, always yours
+Friendly AI companion chat that runs privately on your phone, no account needed
 ```
 (78 chars)
 
@@ -37,7 +37,7 @@ Choose Your Companion - Girlfriend, boyfriend, or partner. Pick their name, appe
 
 3D Avatars - Multiple unique 3D characters with real-time emotional expressions, lip sync, and idle animation that make your companion feel alive.
 
-Photo Sharing - Send photos and your AI companion understands and reacts to them, or generate images together using on-device Stable Diffusion.
+Photo Sharing - Send a photo and your AI companion understands and reacts to it, all on your device.
 
 Voice & Lip Sync - Multiple voice profiles with natural, word-level lip-synced speech.
 
@@ -45,18 +45,18 @@ Memory & Personality - Your companion remembers what matters to you and adapts t
 
 Proactive Messages - Your AI girlfriend or boyfriend can reach out to you first, on a schedule you control.
 
-Spicy Mode - Romantic and flirty conversation, off by default. Unlock it permanently with a subscription (which also removes all ads), or temporarily by watching a rewarded ad - up to 4 hours a day, free.
+Safe by Design - Amoura keeps conversations friendly and non-sexual. Filters check every message both ways, every AI reply has a report button, and if you mention self-harm the app points you to crisis help. Your companion always tells you it's an AI.
 
 100% Private - On-device conversations, no account required, no chat data collection.
 
-Amoura is a free AI companion app, supported by ads, with an optional subscription for an ad-free, unlimited experience.
+Amoura is a free AI companion app, supported by banner ads, with an optional subscription that removes ads.
 
-Amoura is intended for adult users (18+) and includes romantic and relationship-oriented content.
+Amoura is intended for adults (18+). Your companion is an AI, not a real person, and is not a substitute for professional help.
 ```
 
 ## What's new (release notes template, 500 char max)
 ```
-Welcome to Amoura! (Previously AirGF - same app, new name.) Added ads, an optional ad-free subscription, and Spicy Mode credits.
+Safety update: stronger content filters on every message, crisis resources, a report button on every AI reply, and fewer ads (banner only). Updated to Google Play Billing 8.
 ```
 
 ---

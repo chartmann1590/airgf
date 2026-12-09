@@ -21,9 +21,9 @@ PACKAGE_NAME = "com.airgf.app"
 LANGUAGE = "en-US"
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-TITLE = "Amoura - AI Girlfriend App"
+TITLE = 'Amoura - AI Companion Chat'
 SHORT_DESCRIPTION = (
-    "AI girlfriend & AI boyfriend chat companion - private, on-device, always yours"
+    'Friendly AI companion chat that runs privately on your phone, no account needed'
 )
 FULL_DESCRIPTION = """Amoura is your private AI girlfriend or boyfriend - a virtual companion that lives entirely on your phone. No accounts, no cloud, no data collection. Just you and your AI companion, always available.
 
@@ -37,7 +37,7 @@ Choose Your Companion - Girlfriend, boyfriend, or partner. Pick their name, appe
 
 3D Avatars - Multiple unique 3D characters with real-time emotional expressions, lip sync, and idle animation that make your companion feel alive.
 
-Photo Sharing - Send photos and your AI companion understands and reacts to them, or generate images together using on-device Stable Diffusion.
+Photo Sharing - Send a photo and your AI companion understands and reacts to it, all on your device.
 
 Voice & Lip Sync - Multiple voice profiles with natural, word-level lip-synced speech.
 
@@ -45,13 +45,13 @@ Memory & Personality - Your companion remembers what matters to you and adapts t
 
 Proactive Messages - Your AI girlfriend or boyfriend can reach out to you first, on a schedule you control.
 
-Spicy Mode - Romantic and flirty conversation, off by default. Unlock it permanently with a subscription (which also removes all ads), or temporarily by watching a rewarded ad - up to 4 hours a day, free.
+Safe by Design - Amoura keeps conversations friendly and non-sexual. Filters check every message both ways, every AI reply has a report button, and if you mention self-harm the app points you to crisis help. Your companion always tells you it's an AI.
 
 100% Private - On-device conversations, no account required, no chat data collection.
 
-Amoura is a free AI companion app, supported by ads, with an optional subscription for an ad-free, unlimited experience.
+Amoura is a free AI companion app, supported by banner ads, with an optional subscription that removes ads.
 
-Amoura is intended for adult users (18+) and includes romantic and relationship-oriented content."""
+Amoura is intended for adults (18+). Your companion is an AI, not a real person, and is not a substitute for professional help."""
 
 PROMO_VIDEO_URL = "https://youtube.com/shorts/Ed7_5IiEsg4"
 
@@ -66,7 +66,6 @@ SCREENSHOT_ORDER = [
     "03-chat.png",
     "04-character.png",
     "05-settings.png",
-    "06-settings-spicy.png",
 ]
 
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]

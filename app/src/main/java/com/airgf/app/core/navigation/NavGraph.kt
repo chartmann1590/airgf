@@ -1,4 +1,4 @@
-﻿package com.airgf.app.core.navigation
+package com.airgf.app.core.navigation
 
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,13 +65,7 @@ fun AirGfNavGraph(
         setOf(Route.Chat.path, Route.Call.path, Route.Character.path, Route.Settings.path)
     }
 
-    LaunchedEffect(currentRoute, isSubscribed) {
-        if (!isSubscribed && currentRoute in mainTabRoutes) {
-            context.findActivity()?.let { activity ->
-                adCoordinator.interstitialAdManager.showIfReady(activity)
-            }
-        }
-    }
+    // No interstitials: full-screen ads between the main tabs interrupt the user.
 
     LaunchedEffect(notificationEventCount) {
         if (notificationEventCount <= 0) return@LaunchedEffect
@@ -194,7 +188,12 @@ fun AirGfNavGraph(
                 popExitTransition = { onboardingPopExitTransition },
             ) {
                 ModelDownloadScreen(
-                    onContinue = { navController.navigate(Route.ImageModelDownload.path) },
+                    onContinue = {
+                        navController.navigate(
+                            if (com.airgf.app.core.FeatureFlags.IMAGE_GENERATION_ENABLED) Route.ImageModelDownload.path
+                            else Route.SetupComplete.path,
+                        )
+                    },
                 )
             }
 
