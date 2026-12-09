@@ -58,7 +58,7 @@ private val voiceCards = listOf(
     VoiceCardInfo(VoiceOption.SOFT, "Gentle and warm, like a soft whisper", WaveformStyle.SOFT),
     VoiceCardInfo(VoiceOption.ENERGETIC, "Bright and lively, full of energy", WaveformStyle.ENERGETIC),
     VoiceCardInfo(VoiceOption.MATURE, "Calm and reassuring, with depth", WaveformStyle.MATURE),
-    VoiceCardInfo(VoiceOption.BREATHY, "Intimate and close, just for you", WaveformStyle.BREATHY),
+    VoiceCardInfo(VoiceOption.BREATHY, "Quiet, gentle and calming", WaveformStyle.BREATHY),
 )
 
 @Composable
