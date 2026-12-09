@@ -25,7 +25,7 @@ Friendly AI companion chat that runs privately on your phone, no account needed
 ## Full description (4000 char max)
 
 ```
-Amoura is your private AI girlfriend or boyfriend - a virtual companion that lives entirely on your phone. No accounts, no cloud, no data collection. Just you and your AI companion, always available.
+Amoura is your private AI girlfriend or boyfriend - a virtual companion that lives entirely on your phone. No account needed, and your chats stay on your phone. Just you and your AI companion, always available.
 
 Whether you're looking for an AI girlfriend, an AI boyfriend, or just a caring virtual companion to talk to, Amoura adapts to you. Pick their look, personality, voice, and relationship style, and start chatting in minutes.
 
@@ -47,7 +47,7 @@ Proactive Messages - Your AI girlfriend or boyfriend can reach out to you first,
 
 Safe by Design - Amoura keeps conversations friendly and non-sexual. Filters check every message both ways, every AI reply has a report button, and if you mention self-harm the app points you to crisis help. Your companion always tells you it's an AI.
 
-100% Private - On-device conversations, no account required, no chat data collection.
+Private - Conversations stay on your device and no account is required.
 
 Amoura is a free AI companion app, supported by banner ads, with an optional subscription that removes ads.
 
