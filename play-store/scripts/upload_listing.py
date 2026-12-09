@@ -53,7 +53,7 @@ Amoura is a free AI companion app, supported by banner ads, with an optional sub
 
 Amoura is intended for adults (18+). Your companion is an AI, not a real person, and is not a substitute for professional help."""
 
-PROMO_VIDEO_URL = "https://youtube.com/shorts/Ed7_5IiEsg4"
+PROMO_VIDEO_URL = ""  # old video showed Spicy Mode; removed Dec 2026
 
 ICON_PATH = os.path.join(REPO_ROOT, "play-store", "graphics", "icon", "icon-512.png")
 FEATURE_GRAPHIC_PATH = os.path.join(
