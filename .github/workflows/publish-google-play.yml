@@ -118,6 +118,7 @@ jobs:
           packageName: com.airgf.app
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           track: production
-          status: draft
+          status: completed
+          changesNotSentForReview: true
           whatsNewDirectory: distribution/whatsnew
           mappingFile: app/build/outputs/mapping/release/mapping.txt
