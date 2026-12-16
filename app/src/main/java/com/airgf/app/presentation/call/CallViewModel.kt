@@ -25,6 +25,7 @@ import com.airgf.app.speech.SpeechRecognizerManager
 import com.airgf.app.tts.LipSyncBridge
 import com.airgf.app.tts.TtsManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -274,10 +275,18 @@ class CallViewModel @Inject constructor(
 
     private suspend fun recreateSession() {
         runCatching { session?.close() }
-        val memories = retrieveMemoriesUseCase("")
-        val systemPrompt = buildSystemPromptUseCase(memories)
-        val history = chatRepository.getRecentMessages(HISTORY_LIMIT).sortedBy { it.timestamp }
-        session = llmEngine.createSession(systemPrompt, history)
+        session = null
+        try {
+            val memories = retrieveMemoriesUseCase("")
+            val systemPrompt = buildSystemPromptUseCase(memories)
+            val history = chatRepository.getRecentMessages(HISTORY_LIMIT).sortedBy { it.timestamp }
+            session = llmEngine.createSession(systemPrompt, history)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Previously uncaught: a session failure here crashed the whole app mid-call.
+            _state.update { it.copy(phase = CallPhase.Error, error = "AI model is not ready yet.") }
+        }
     }
 
     private suspend fun generateIntroThenListen() {

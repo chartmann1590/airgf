@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,7 +27,14 @@ class LlmEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val imageDescriptionService: ImageDescriptionService,
 ) {
+    @Volatile
     private var engine: Engine? = null
+
+    // Chat, calls and the proactive-message worker can all ask for the model at once.
+    // Without this lock a second initialize() released the engine the first one had just
+    // marked Ready, so callers saw Ready with no engine ("Engine not initialized").
+    private val initMutex = Mutex()
+    private val engineLock = Any()
 
     private val _state = MutableStateFlow<LlmState>(LlmState.Uninitialized)
     val state: StateFlow<LlmState> = _state.asStateFlow()
@@ -37,8 +46,8 @@ class LlmEngine @Inject constructor(
         data class Error(val message: String) : LlmState()
     }
 
-    suspend fun initialize(modelPath: String) {
-        if (_state.value is LlmState.Ready && engine != null) return
+    suspend fun initialize(modelPath: String) = initMutex.withLock {
+        if (_state.value is LlmState.Ready && engine != null) return@withLock
 
         _state.value = LlmState.Loading
         withContext(Dispatchers.IO) {
@@ -63,7 +72,7 @@ class LlmEngine @Inject constructor(
                     try {
                         val newEngine = Engine(config)
                         newEngine.initialize()
-                        engine = newEngine
+                        synchronized(engineLock) { engine = newEngine }
                         _state.value = LlmState.Ready
                         return@withContext
                     } catch (e: Throwable) {
@@ -82,11 +91,18 @@ class LlmEngine @Inject constructor(
 
     private val activeSessions = ConcurrentHashMap<String, LlmSession>()
 
-    fun createSession(systemPrompt: String, history: List<DomainMessage>): LlmSession {
-        val activeEngine = engine ?: throw IllegalStateException("Engine not initialized")
+    /**
+     * Opens a conversation on the loaded model. Runs on the IO dispatcher because the native
+     * call can be slow, which caused ANRs when it ran on the main thread.
+     */
+    suspend fun createSession(systemPrompt: String, history: List<DomainMessage>): LlmSession =
+        withContext(Dispatchers.IO) { createSessionInternal(systemPrompt, history) }
+
+    private fun createSessionInternal(systemPrompt: String, history: List<DomainMessage>): LlmSession {
         if (_state.value !is LlmState.Ready) {
             throw IllegalStateException("Engine is not ready")
         }
+        val activeEngine = engine ?: throw IllegalStateException("Engine not initialized")
 
         val initialMessages = history.map { message ->
             val content = when {
@@ -107,7 +123,9 @@ class LlmEngine @Inject constructor(
             }
         }
 
-        val conversation = activeEngine.createConversation(
+        val conversation = synchronized(engineLock) {
+            if (engine !== activeEngine) throw IllegalStateException("Engine was reloaded")
+            activeEngine.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),
                 initialMessages = initialMessages,
@@ -117,7 +135,8 @@ class LlmEngine @Inject constructor(
                     temperature = 0.85,
                 ),
             ),
-        )
+            )
+        }
         val sessionId = UUID.randomUUID().toString()
         val session = LlmSession(conversation, imageDescriptionService) { activeSessions.remove(sessionId) }
         activeSessions[sessionId] = session
@@ -132,7 +151,9 @@ class LlmEngine @Inject constructor(
     private fun releaseInternal() {
         activeSessions.values.toList().forEach { it.close() }
         activeSessions.clear()
-        engine?.close()
-        engine = null
+        synchronized(engineLock) {
+            engine?.close()
+            engine = null
+        }
     }
 }
