@@ -15,6 +15,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # The bundled avatar GLBs are Git LFS objects. Without this step the
+      # build silently packages 132-byte LFS pointers and Filament fails
+      # with "Unable to parse glTF file" (the Dec 2026 placeholder-avatar
+      # bug). Pull only the shipped assets, not the whole 3d-models archive.
+      - name: Fetch avatar models from Git LFS
+        run: git lfs pull -I "app/src/main/assets/models/*.glb"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -24,6 +31,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
+          # AGP 8.13.2 needs Gradle 8.13; keep this in step with
+          # gradle/wrapper/gradle-wrapper.properties.
+          gradle-version: '8.13'
           generate-job-summary: false
 
       - name: Build with Gradle
@@ -34,7 +44,7 @@ jobs:
           ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
           AIRGF_REPORT_ENDPOINT: ${{ secrets.AIRGF_REPORT_ENDPOINT }}
         run: |
-          gradle wrapper --gradle-version 8.11.1
+          gradle wrapper --gradle-version 8.13
           ./gradlew assembleDebug
 
       - name: Upload debug APK
