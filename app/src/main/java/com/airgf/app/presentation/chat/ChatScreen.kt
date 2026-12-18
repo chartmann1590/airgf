@@ -229,7 +229,7 @@ fun ChatScreen(
 
                     ChatInputBar(
                         inputText = uiState.inputText,
-                        isGenerating = uiState.isGenerating,
+                        isGenerating = uiState.isGenerating || uiState.llmState !is LlmEngine.LlmState.Ready,
                         onInputChange = viewModel::onInputChange,
                         onInputFocusChanged = { isInputFocused = it },
                         onSend = viewModel::sendMessage,
@@ -266,27 +266,34 @@ fun ChatScreen(
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                when {
-                    uiState.isInitializing || uiState.llmState is LlmEngine.LlmState.Loading -> {
-                        LoadingOverlay(
-                            message = if (uiState.llmState is LlmEngine.LlmState.Loading) {
-                                "Loading AI model..."
-                            } else {
-                                "Preparing chat..."
-                            },
+                // Chat history stays visible and scrollable in every model
+                // state. A banner above it explains loading, a missing or
+                // damaged model, or an engine failure, with working actions.
+                Column(modifier = Modifier.fillMaxSize()) {
+                    when {
+                        uiState.modelDownloadPercent != null -> ModelStatusBanner(
+                            message = "Downloading the AI model… ${uiState.modelDownloadPercent}%",
+                            showSpinner = true,
                         )
-                    }
-                    uiState.llmState is LlmEngine.LlmState.Error -> {
-                        ErrorOverlay(
+                        uiState.isInitializing || uiState.llmState is LlmEngine.LlmState.Loading ->
+                            ModelStatusBanner(message = "Loading the AI model…", showSpinner = true)
+                        uiState.modelMissing -> ModelStatusBanner(
+                            message = "The AI model isn't on this device yet, or the copy here is damaged. " +
+                                "Download it to start chatting — it's a large file, so Wi-Fi is best.",
+                            primaryLabel = "Download model",
+                            onPrimary = viewModel::redownloadModel,
+                        )
+                        uiState.llmState is LlmEngine.LlmState.Error -> ModelStatusBanner(
                             message = (uiState.llmState as LlmEngine.LlmState.Error).message,
-                            onRetry = viewModel::retryLlmInit,
+                            primaryLabel = "Download model again",
+                            onPrimary = viewModel::redownloadModel,
+                            secondaryLabel = "Try again",
+                            onSecondary = viewModel::retryLlmInit,
                         )
                     }
-                    else -> {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (uiState.spicyModeActive) {
-                                SpicyModeBanner()
-                            }
+                    if (uiState.spicyModeActive) {
+                        SpicyModeBanner()
+                    }
 
                             LazyColumn(
                                 state = listState,
@@ -335,8 +342,6 @@ fun ChatScreen(
                                     }
                                 }
                             }
-                        }
-                    }
                 }
             }
         }
@@ -786,48 +791,44 @@ private fun ImageGeneratingPlaceholder(
 }
 
 @Composable
-private fun LoadingOverlay(message: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Primary)
-            Text(
-                text = message,
-                modifier = Modifier.padding(top = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ErrorOverlay(
+private fun ModelStatusBanner(
     message: String,
-    onRetry: () -> Unit,
+    showSpinner: Boolean = false,
+    primaryLabel: String? = null,
+    onPrimary: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        cornerRadius = 20.dp,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp),
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-            )
-            IconButton(
-                onClick = onRetry,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .border(1.dp, Primary.copy(alpha = 0.5f), CircleShape),
-            ) {
-                Text(text = "Retry", color = Primary)
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showSpinner) {
+                    CircularProgressIndicator(color = Primary, modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(start = if (showSpinner) 12.dp else 0.dp),
+                )
+            }
+            if (primaryLabel != null || secondaryLabel != null) {
+                Row(
+                    modifier = Modifier.padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (primaryLabel != null && onPrimary != null) {
+                        TextButton(onClick = onPrimary) { Text(primaryLabel, color = Primary) }
+                    }
+                    if (secondaryLabel != null && onSecondary != null) {
+                        TextButton(onClick = onSecondary) { Text(secondaryLabel, color = OnSurfaceVariant) }
+                    }
+                }
             }
         }
     }

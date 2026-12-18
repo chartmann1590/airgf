@@ -24,11 +24,14 @@ class ModelDownloader @Inject constructor(
 ) {
     fun download(variant: ModelVariant): Flow<DownloadState> = flow {
         val destFile = File(context.filesDir, variant.filename)
-        if (destFile.exists() && isValidModelFile(destFile)) {
+        if (isValidModelFile(destFile, variant)) {
             emit(DownloadState.Complete(destFile.absolutePath))
             return@flow
         }
 
+        // A file that fails validation is a truncated/corrupt download.
+        // Remove it so this download actually replaces it.
+        if (destFile.exists()) ModelFileValidator.deleteModelAndSidecar(destFile)
         val partFile = File(context.filesDir, "${variant.filename}.part")
         if (partFile.exists()) {
             partFile.delete()
@@ -68,15 +71,22 @@ class ModelDownloader @Inject constructor(
                 }
             }
 
+            if (!ModelFileValidator.isCompleteDownload(downloadedBytes, body.contentLength(), variant.expectedSizeBytes)) {
+                partFile.delete()
+                emit(DownloadState.Error("The download didn't finish. Check your connection and try again."))
+                return@flow
+            }
+
             if (!partFile.renameTo(destFile)) {
                 partFile.delete()
                 emit(DownloadState.Error("Download failed: could not save model file"))
                 return@flow
             }
 
-            if (!isValidModelFile(destFile)) {
-                destFile.delete()
-                emit(DownloadState.Error("Download failed: invalid model file"))
+            ModelFileValidator.recordVerifiedSize(destFile)
+            if (!isValidModelFile(destFile, variant)) {
+                ModelFileValidator.deleteModelAndSidecar(destFile)
+                emit(DownloadState.Error("The downloaded model didn't check out. Please try the download again."))
                 return@flow
             }
 
@@ -92,19 +102,16 @@ class ModelDownloader @Inject constructor(
 
     fun getModelPath(variant: ModelVariant): String? {
         val file = File(context.filesDir, variant.filename)
-        return if (file.exists() && isValidModelFile(file)) file.absolutePath else null
+        return if (isValidModelFile(file, variant)) file.absolutePath else null
     }
 
     fun deleteModel() {
         ModelVariant.entries.forEach { variant ->
-            File(context.filesDir, variant.filename).delete()
+            ModelFileValidator.deleteModelAndSidecar(File(context.filesDir, variant.filename))
             File(context.filesDir, "${variant.filename}.part").delete()
         }
     }
 
-    private fun isValidModelFile(file: File): Boolean {
-        return file.exists() &&
-            file.length() > 0 &&
-            file.name.endsWith(".litertlm", ignoreCase = true)
-    }
+    private fun isValidModelFile(file: File, variant: ModelVariant): Boolean =
+        ModelFileValidator.isValid(file, variant.expectedSizeBytes)
 }

@@ -42,6 +42,8 @@ class ImageGenModelDownloader @Inject constructor(
             }
         }
 
+        // Anything left here failed validation or extraction; replace it.
+        if (destFile.exists()) destFile.delete()
         val partFile = File(modelDir, "${ImageGenConstants.MODEL_FILENAME}.part")
         if (partFile.exists()) partFile.delete()
 
@@ -80,6 +82,11 @@ class ImageGenModelDownloader @Inject constructor(
                 }
             }
             emit(DownloadState.Progress(downloadedBytes, totalBytes))
+            if (body.contentLength() > 0 && downloadedBytes != body.contentLength()) {
+                partFile.delete()
+                emit(DownloadState.Error("The download didn't finish. Check your connection and try again."))
+                return@flow
+            }
             if (!partFile.renameTo(destFile)) {
                 partFile.delete()
                 emit(DownloadState.Error("Download failed: could not save model file"))
@@ -94,7 +101,8 @@ class ImageGenModelDownloader @Inject constructor(
             if (extracted != null) {
                 emit(DownloadState.Complete(extracted))
             } else {
-                emit(DownloadState.Error("Failed to extract model files"))
+                destFile.delete()
+                emit(DownloadState.Error("The downloaded model couldn't be unpacked. Please try the download again."))
             }
         } catch (e: IOException) {
             partFile.delete()
@@ -129,6 +137,9 @@ class ImageGenModelDownloader @Inject constructor(
                 while (entry != null) {
                     coroutineContext.ensureActive()
                     val outFile = File(extractedDir, entry.name)
+                    if (!outFile.canonicalPath.startsWith(extractedDir.canonicalPath + File.separator)) {
+                        zis.closeEntry(); entry = zis.nextEntry; continue
+                    }
                     if (entry.isDirectory) {
                         outFile.mkdirs()
                     } else {

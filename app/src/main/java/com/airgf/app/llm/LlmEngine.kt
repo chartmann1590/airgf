@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import android.util.Log
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,41 +44,47 @@ class LlmEngine @Inject constructor(
 
         _state.value = LlmState.Loading
         withContext(Dispatchers.IO) {
+            releaseInternal()
+            // First pass as-is, then one automatic recovery pass with the
+            // compiled-model caches cleared. A stale or incompatible cache
+            // used to poison every later attempt because nothing ever
+            // invalidated it.
+            if (tryBackends(modelPath)) return@withContext
+            clearCompiledCaches()
+            if (tryBackends(modelPath)) return@withContext
+            _state.value = LlmState.Error(
+                "The AI model couldn't start on this device. " +
+                    "Downloading it again fixes a damaged model file; if that " +
+                    "doesn't help, this device may not be able to run the model.",
+            )
+        }
+    }
+
+    private fun tryBackends(modelPath: String): Boolean {
+        // Each backend gets its own cache directory so one backend's
+        // compiled output can't poison the other.
+        val backends = listOf("cpu" to Backend.CPU(), "gpu" to Backend.GPU())
+        for ((name, backend) in backends) {
             try {
-                releaseInternal()
-
-                val backendConfigs = listOf(
-                    EngineConfig(
-                        modelPath = modelPath,
-                        backend = Backend.CPU(),
-                        cacheDir = context.cacheDir.path,
-                    ),
-                    EngineConfig(
-                        modelPath = modelPath,
-                        backend = Backend.GPU(),
-                        cacheDir = context.cacheDir.path,
-                    ),
+                val cacheDir = File(context.cacheDir, "litert-$name").apply { mkdirs() }
+                val newEngine = Engine(
+                    EngineConfig(modelPath = modelPath, backend = backend, cacheDir = cacheDir.path),
                 )
-
-                var lastError: Throwable? = null
-                for (config in backendConfigs) {
-                    try {
-                        val newEngine = Engine(config)
-                        newEngine.initialize()
-                        engine = newEngine
-                        _state.value = LlmState.Ready
-                        return@withContext
-                    } catch (e: Throwable) {
-                        lastError = e
-                    }
-                }
-
-                _state.value = LlmState.Error(
-                    lastError?.message ?: "Failed to load model",
-                )
+                newEngine.initialize()
+                engine = newEngine
+                _state.value = LlmState.Ready
+                return true
             } catch (e: Throwable) {
-                _state.value = LlmState.Error(e.message ?: "Failed to load model")
+                // Raw native errors belong in the log, never on screen.
+                Log.w("LlmEngine", "Engine creation failed on $name backend", e)
             }
+        }
+        return false
+    }
+
+    fun clearCompiledCaches() {
+        listOf("litert-cpu", "litert-gpu").forEach {
+            File(context.cacheDir, it).deleteRecursively()
         }
     }
 

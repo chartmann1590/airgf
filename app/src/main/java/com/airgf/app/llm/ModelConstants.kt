@@ -5,7 +5,7 @@ object ModelConstants {
         "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
     const val MODEL_FILENAME = "gemma-4-e2b.litertlm"
     const val MODEL_DISPLAY_NAME = "Gemma 4 E2B"
-    const val EXPECTED_SIZE_BYTES = 2_580_000_000L
+    const val EXPECTED_SIZE_BYTES = 2_481_831_936L // exact Content-Length from Hugging Face, verified 2026-12-18
     const val MIN_FREE_SPACE_BYTES = 3_221_225_472L // 3 GB
 }
 
@@ -29,7 +29,7 @@ enum class ModelVariant(
         displayName = "Gemma 4 E4B",
         url = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
         filename = "gemma-4-e4b.litertlm",
-        expectedSizeBytes = 4_900_000_000L,
+        expectedSizeBytes = 3_486_040_064L, // exact Content-Length from Hugging Face, verified 2026-12-18
         minimumFreeSpaceBytes = 6_000_000_000L,
         qualityDescription = "Higher quality for powerful phones",
     ),

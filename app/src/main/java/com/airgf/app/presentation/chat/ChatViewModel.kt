@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.airgf.app.ads.ConsentManager
 import com.airgf.app.core.util.ImageStorageUtil
+import com.airgf.app.data.model.DownloadState
 import com.airgf.app.data.repository.AiReportRepository
 import com.airgf.app.domain.model.GfProfile
 import com.airgf.app.domain.model.Message
@@ -56,6 +57,8 @@ data class ChatUiState(
     val showAttachmentOptions: Boolean = false,
     val spicyModeActive: Boolean = false,
     val isSubscribed: Boolean = false,
+    val modelMissing: Boolean = false,
+    val modelDownloadPercent: Int? = null,
 )
 
 @HiltViewModel
@@ -236,7 +239,8 @@ class ChatViewModel @Inject constructor(
         val text = textOverride?.trim() ?: current.inputText.trim()
         if ((text.isEmpty() && current.pendingImageUri == null) || current.isGenerating) return
         if (current.llmState !is LlmEngine.LlmState.Ready) {
-            _state.update { it.copy(error = "AI model is not ready yet") }
+            // The banner above the chat already explains the state and
+            // offers the fix; don't loop a toast on every tap.
             return
         }
 
@@ -346,6 +350,38 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch { initializeLlm(force = true) }
     }
 
+    /** Deletes the model, downloads a verified copy, then starts the engine. */
+    fun redownloadModel() {
+        if (_state.value.modelDownloadPercent != null) return
+        viewModelScope.launch {
+            if (!modelRepository.isNetworkAvailable()) {
+                _state.update { it.copy(error = "No connection. Connect to Wi-Fi and try the download again.") }
+                return@launch
+            }
+            llmEngine.release()
+            llmEngine.clearCompiledCaches()
+            modelRepository.clearModel()
+            _state.update { it.copy(modelDownloadPercent = 0, modelMissing = false, error = null) }
+            var completed = false
+            modelRepository.downloadModel().collect { download ->
+                when (download) {
+                    is DownloadState.Progress -> _state.update {
+                        it.copy(modelDownloadPercent = (download.percent * 100f).toInt().coerceIn(0, 100))
+                    }
+                    is DownloadState.Complete -> completed = true
+                    is DownloadState.Error -> _state.update {
+                        it.copy(modelDownloadPercent = null, modelMissing = true, error = download.message)
+                    }
+                    is DownloadState.Idle -> Unit
+                }
+            }
+            if (completed) {
+                _state.update { it.copy(modelDownloadPercent = null) }
+                initializeLlm(force = true)
+            }
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
@@ -376,14 +412,12 @@ class ChatViewModel @Inject constructor(
 
         val modelPath = modelRepository.getModelPath()
         if (modelPath == null) {
-            _state.update {
-                it.copy(
-                    isInitializing = false,
-                    error = "Model not downloaded. Please complete model download in setup.",
-                )
-            }
+            // Missing or damaged (failed size validation). The banner
+            // offers the download right here; no dead end.
+            _state.update { it.copy(isInitializing = false, modelMissing = true) }
             return
         }
+        _state.update { it.copy(modelMissing = false) }
 
         _state.update { it.copy(isInitializing = true, error = null) }
         llmEngine.initialize(modelPath)

@@ -32,10 +32,9 @@ class ModelRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getModelPath(): String? {
-        val storedPath = userPreferences.modelFilePath.first()
-        if (storedPath != null && File(storedPath).exists()) {
-            return storedPath
-        }
+        // Never trust the stored path on existence alone: a truncated file
+        // at that path is exactly what bricked the engine. The downloader
+        // returns a path only when the file passes size validation.
         return modelDownloader.getModelPath(getSelectedVariant())
     }
 
