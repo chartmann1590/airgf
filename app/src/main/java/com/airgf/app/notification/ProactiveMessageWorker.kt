@@ -67,7 +67,7 @@ class ProactiveMessageWorker @AssistedInject constructor(
                 session.close()
             }
 
-            val rawResponse = responseBuilder.toString().trim()
+            val rawResponse = com.airgf.app.llm.cleanModelReply(responseBuilder.toString())
             if (rawResponse.isBlank()) return Result.success()
 
             val (cleanText, emotion) = detectEmotionUseCase(rawResponse)

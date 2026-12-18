@@ -88,6 +88,9 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+        // LiteRT-LM 0.21.0 carries Kotlin 2.4 metadata; AI Edge Gallery
+        // (same Kotlin 2.2.21) builds it exactly this way.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
     }
 
     buildFeatures {
@@ -112,6 +115,10 @@ ksp {
 }
 
 configurations.all {
+    // Hilt's metadata reader must understand LiteRT-LM 0.21.0's Kotlin 2.4
+    // metadata. Hilt 2.60.1 would also work but demands AGP 9; this is
+    // Google's documented alternative and Gallery forces the same version.
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.0")
     exclude(group = "com.google.protobuf", module = "protobuf-javalite")
     exclude(group = "com.google.firebase", module = "protolite-well-known-types")
 }
@@ -145,7 +152,9 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.litertlm.android)
-    // LiteRT-LM 0.14.0's Android binary calls SendChannel.close$default.
+    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.0")
+    annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.0")
+    // LiteRT-LM's Android binary calls SendChannel.close$default.
     // That bridge is present in coroutine 1.11 but absent from the 1.10 dependency graph.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0") {
         version { strictly("1.11.0") }
@@ -191,3 +200,52 @@ dependencies {
     androidTestImplementation(libs.androidx.test.uiautomator)
 }
 
+// --- Avatar asset guard -----------------------------------------------------
+// The bundled companion GLBs live in Git LFS. A checkout without LFS leaves
+// 132-byte pointer files that package cleanly and only fail on device
+// ("Unable to parse glTF file" -> placeholder card). Fail the build instead.
+// Keep this map in sync with VisualTemplate's releaseEligible entries.
+val bundledAvatarModels = mapOf(
+    "maya.glb" to 8_571_204L,
+    "nia.glb" to 8_751_964L,
+    "sora.glb" to 27_951_440L,
+    "leo.glb" to 11_210_124L,
+    "marcus.glb" to 10_008_632L,
+    "kai.glb" to 7_255_732L,
+)
+
+val verifyAvatarModels by tasks.registering {
+    description = "Fails if any bundled avatar GLB is a Git LFS pointer, missing, or the wrong size."
+    val modelsDir = layout.projectDirectory.dir("src/main/assets/models")
+    inputs.dir(modelsDir)
+    doLast {
+        val problems = mutableListOf<String>()
+        bundledAvatarModels.forEach { (name, expectedSize) ->
+            val file = modelsDir.file(name).asFile
+            when {
+                !file.isFile -> problems += "$name is missing"
+                file.length() < 1024 && file.readText().startsWith("version https://git-lfs.github.com") ->
+                    problems += "$name is a Git LFS pointer (${file.length()} bytes), not a model. Run: git lfs pull -I \"app/src/main/assets/models/*.glb\""
+                file.length() != expectedSize ->
+                    problems += "$name is ${file.length()} bytes, expected $expectedSize (truncated fetch, or update bundledAvatarModels + VisualTemplate together)"
+                file.inputStream().use { it.readNBytes(4).decodeToString() } != "glTF" ->
+                    problems += "$name does not start with the glTF magic bytes"
+            }
+        }
+        // Nothing else heavy may ride along: unreachable models once added
+        // ~250 MB of dead weight to this bundle.
+        modelsDir.asFile.listFiles { f -> f.extension == "glb" && f.name !in bundledAvatarModels }
+            ?.forEach { problems += "${it.name} is bundled but is not a release companion; remove it or add it to bundledAvatarModels" }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "Bundled avatar models are not shippable:\n" + problems.joinToString("\n") { "  - $it" },
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Assets")) {
+        dependsOn(verifyAvatarModels)
+    }
+}

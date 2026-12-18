@@ -9,6 +9,7 @@ import com.airgf.app.imagegen.ImageGenerator
 import com.airgf.app.domain.repository.MemoryRepository
 import com.airgf.app.safety.ContentSafetyPolicy
 import com.airgf.app.llm.LlmSession
+import com.airgf.app.llm.cleanModelReply
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -178,6 +179,5 @@ class SendMessageUseCase @Inject constructor(
     }
 }
 
-private suspend fun Flow<String>.collectText(): String = buildString {
-    collect { append(it) }
-}
+private suspend fun Flow<String>.collectText(): String =
+    cleanModelReply(buildString { collect { append(it) } })

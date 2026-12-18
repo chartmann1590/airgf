@@ -1,4 +1,4 @@
-﻿package com.airgf.app.llm
+package com.airgf.app.llm
 
 import android.content.Context
 import com.airgf.app.domain.model.Message as DomainMessage
@@ -45,6 +45,7 @@ class LlmEngine @Inject constructor(
         _state.value = LlmState.Loading
         withContext(Dispatchers.IO) {
             releaseInternal()
+            clearCachesIfRuntimeChanged()
             // First pass as-is, then one automatic recovery pass with the
             // compiled-model caches cleared. A stale or incompatible cache
             // used to poison every later attempt because nothing ever
@@ -67,12 +68,29 @@ class LlmEngine @Inject constructor(
         for ((name, backend) in backends) {
             try {
                 val cacheDir = File(context.cacheDir, "litert-$name").apply { mkdirs() }
+                val startedAt = System.currentTimeMillis()
+                // Text-only on purpose: photos go through ML Kit image
+                // description and enter the chat as text, so loading the
+                // Gemma vision/audio encoders would only add failure
+                // surface. CPU first for reliability (Mali odml.rope is
+                // unproven); GPU stays as the fallback attempt.
                 val newEngine = Engine(
-                    EngineConfig(modelPath = modelPath, backend = backend, cacheDir = cacheDir.path),
+                    EngineConfig(
+                        modelPath = modelPath,
+                        backend = backend,
+                        maxNumTokens = 4096,
+                        cacheDir = cacheDir.path,
+                    ),
                 )
                 newEngine.initialize()
                 engine = newEngine
                 _state.value = LlmState.Ready
+                Log.i(
+                    "LlmEngine",
+                    "Engine Ready on $name backend in " +
+                        "${System.currentTimeMillis() - startedAt} ms " +
+                        "(LiteRT-LM $RUNTIME_VERSION, model=${File(modelPath).name})",
+                )
                 return true
             } catch (e: Throwable) {
                 // Raw native errors belong in the log, never on screen.
@@ -80,6 +98,16 @@ class LlmEngine @Inject constructor(
             }
         }
         return false
+    }
+
+    private fun clearCachesIfRuntimeChanged() {
+        val prefs = context.getSharedPreferences("litert-runtime", Context.MODE_PRIVATE)
+        if (prefs.getString("version", null) != RUNTIME_VERSION) {
+            // Compiled-program caches from another runtime can poison
+            // engine creation across an upgrade; start clean.
+            clearCompiledCaches()
+            prefs.edit().putString("version", RUNTIME_VERSION).apply()
+        }
     }
 
     fun clearCompiledCaches() {
@@ -142,5 +170,9 @@ class LlmEngine @Inject constructor(
         activeSessions.clear()
         engine?.close()
         engine = null
+    }
+    companion object {
+        // Keep in sync with litertlm-android in gradle/libs.versions.toml.
+        const val RUNTIME_VERSION = "0.21.0"
     }
 }
