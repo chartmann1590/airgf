@@ -1,5 +1,18 @@
 package com.airgf.app.domain.model
 
+// What the shipped rigs actually contain, verified by parsing the real
+// GLBs on 2026-12-18 (see tools/README or the audit notes):
+//  - Maya/Nia/Leo/Marcus/Kai are MakeHuman exports: no morph targets and no
+//    baked clips at all, but a full face rig (jaw, eyelids, eyes). Lip sync
+//    and blink therefore drive bones, never morph weights.
+//  - Sora is a Character Creator export. Her source file had unnamed morph
+//    targets (Sketchfab stripped the names, so no viseme could be mapped
+//    honestly) and a 22 s showcase clip; tools/strip_unused_gltf.py removed
+//    both from the shipped file. Her jaw/eye/head bones work fine, so she
+//    uses the same bone path; she has no eyelid bones, hence no blink.
+private val makeHumanRigFeatures = AvatarFeatureSet(supportsBlink = true, supportsHeadTilt = true)
+private val characterCreatorRigFeatures = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = true)
+
 private val avatarDefaultFeatures = AvatarFeatureSet(
     blendShapeOrder = listOf(
         "jawOpen",
@@ -58,7 +71,7 @@ enum class VisualTemplate(
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.FEMININE),
         fallbackPalette = AvatarFallbackPalette(0xFFE5B08E, 0xFF3B2418, 0xFFFF6F61, 0xFF263238, 0xFF101416),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = makeHumanRigFeatures,
     ),
     NIA(
         displayName = "Nia",
@@ -69,20 +82,20 @@ enum class VisualTemplate(
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.FEMININE),
         fallbackPalette = AvatarFallbackPalette(0xFF8D5D45, 0xFF17120F, 0xFF20B2AA, 0xFF28343A, 0xFF111719),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = makeHumanRigFeatures,
     ),
     SORA(
         displayName = "Sora - Japanese",
         modelAssetPath = "models/sora.glb",
         thumbnailAssetPath = "models/thumb_sora.webp",
         deliveryMode = AvatarDeliveryMode.BUNDLED,
-        expectedSizeBytes = 93_615_572,
+        expectedSizeBytes = 27_951_440,
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.FEMININE),
         preferredVoiceLocaleTags = listOf("ja-JP", "en-US"),
         proceduralRigAnimation = true,
         fallbackPalette = AvatarFallbackPalette(0xFFD7A078, 0xFF221A19, 0xFFFFC857, 0xFF30353B, 0xFF141719),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = characterCreatorRigFeatures,
     ),
     LEO(
         displayName = "Leo",
@@ -93,7 +106,7 @@ enum class VisualTemplate(
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.MASCULINE),
         fallbackPalette = AvatarFallbackPalette(0xFFD39B76, 0xFF171412, 0xFF4DA3FF, 0xFF27323C, 0xFF10161B),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = makeHumanRigFeatures,
     ),
     MARCUS(
         displayName = "Marcus",
@@ -104,7 +117,7 @@ enum class VisualTemplate(
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.MASCULINE),
         fallbackPalette = AvatarFallbackPalette(0xFF86563F, 0xFF14110F, 0xFFFFC857, 0xFF30343A, 0xFF141619),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = makeHumanRigFeatures,
     ),
     KAI(
         displayName = "Kai",
@@ -115,7 +128,7 @@ enum class VisualTemplate(
         releaseEligible = true,
         supportedPresentations = setOf(CompanionPresentation.MASCULINE),
         fallbackPalette = AvatarFallbackPalette(0xFFD8A47D, 0xFF201B18, 0xFF20B2AA, 0xFF29373A, 0xFF101719),
-        featureSet = AvatarFeatureSet(supportsBlink = false, supportsHeadTilt = false),
+        featureSet = makeHumanRigFeatures,
     ),
     ARIADNA(
         displayName = "Ariadna",
@@ -297,8 +310,13 @@ enum class VisualTemplate(
         fun fromPersistedName(name: String?): VisualTemplate {
             if (name.isNullOrBlank()) return defaultTemplate
 
+            // Only the six release companions ship a model. A profile
+            // saved by an old build can still name a legacy template whose
+            // GLB is no longer bundled, and honouring it would strand that
+            // user on the fallback card forever.
             return entries.firstOrNull { template ->
-                template.name == name || template.legacyNames.contains(name)
+                template.releaseEligible &&
+                    (template.name == name || template.legacyNames.contains(name))
             } ?: defaultTemplate
         }
     }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +89,9 @@ fun AvatarRenderer(
         lookAt(Position(0f, 0.05f, 0f))
     }
     val mainLightNode = rememberMainLightNode(engine) {
-        intensity = 100_000f
+        // 100k lux is noon sun; on top of SceneView's default IBL it
+        // blew the MakeHuman skin tones out to near-white on device.
+        intensity = 25_000f
     }
     val lipSync = remember { BlendShapeLipSync() }
     val expressionDriver = remember { AvatarExpressionDriver() }
@@ -129,6 +132,11 @@ fun AvatarRenderer(
     var rigBasePositions by remember(template) { mutableStateOf<Map<String, Float3>>(emptyMap()) }
     var avatarBaseScale by remember(template) { mutableStateOf(Float3(1f, 1f, 1f)) }
     val rigMotionState = remember(template) { RigMotionState() }
+    // onFrame is installed once by SceneView; read speech/action through
+    // updated state or the jaw would keep whatever pose the first
+    // composition captured.
+    val currentFacePose by rememberUpdatedState(facePose)
+    val currentAction by rememberUpdatedState(action)
 
     LaunchedEffect(avatarNode, facePose) {
         val node = avatarNode ?: return@LaunchedEffect
@@ -202,8 +210,14 @@ fun AvatarRenderer(
                             nodes = rigNodes,
                             baseRotations = rigBaseRotations,
                             basePositions = rigBasePositions,
-                            action = action,
-                            jawOpen = facePose.jawOpen,
+                            action = currentAction,
+                            jawOpen = currentFacePose.jawOpen,
+                            headTiltDegrees = if (template.featureSet.supportsHeadTilt) {
+                                currentFacePose.headTiltDegrees
+                            } else {
+                                0f
+                            },
+                            supportsBlink = template.featureSet.supportsBlink,
                             frameTimeNanos = frameTimeNanos,
                             motionState = rigMotionState,
                         )
@@ -220,7 +234,7 @@ fun AvatarRenderer(
                         avatarNode?.rotation = Float3(0f, motion.facingYaw, 0f)
                         avatarNode?.scale = avatarBaseScale.scaledBy(motion.scale)
                     } else {
-                        val motion = rigMotionState.advance(action, frameTimeNanos)
+                        val motion = rigMotionState.advance(currentAction, frameTimeNanos)
                         applyAuthoredRigPose(
                             nodes = rigNodes,
                             baseRotations = rigBaseRotations,
@@ -245,7 +259,7 @@ fun AvatarRenderer(
                 }
                 ModelNode(
                     modelInstance = modelInstance,
-                    scaleToUnits = if (envModelInstance != null) 1.9f else 2.2f,
+                    scaleToUnits = if (envModelInstance != null) 1.9f else 2.9f,
                     centerOrigin = if (envModelInstance != null) {
                         Position(0f, 0f, 1.5f)
                     } else Position(0f, 0f, 0f),
@@ -310,13 +324,15 @@ fun AvatarRenderer(
     }
 }
 
-private fun animateProceduralRig(
+internal fun animateProceduralRig(
     nodes: Map<String, Node>,
     baseRotations: Map<String, Float3>,
     basePositions: Map<String, Float3>,
     action: CharacterAnimationController.AvatarAction,
     jawOpen: Float,
     frameTimeNanos: Long,
+    headTiltDegrees: Float = 0f,
+    supportsBlink: Boolean = true,
     motionState: RigMotionState,
 ) : RigMotionFrame {
     if (nodes.isEmpty()) return RigMotionFrame()
@@ -358,8 +374,13 @@ private fun animateProceduralRig(
     }
 
     val isValveBiped = nodes.keys.any { it.startsWith("ValveBiped.") }
-    val relaxedLeftArm = if (isValveBiped) 0f else -54f
-    val relaxedRightArm = if (isValveBiped) 0f else 54f
+    // Rest poses differ: MakeHuman arms already hang in an A-pose, while
+    // Character Creator (Sora) holds them further out. One angle for both
+    // either crossed Maya's hands over her pelvis or left Sora T-posed.
+    val isCharacterCreator = nodes.containsKey("CC_Base_JawRoot_040")
+    val relaxedArm = if (isValveBiped) 0f else if (isCharacterCreator) 56f else 36f
+    val relaxedLeftArm = -relaxedArm
+    val relaxedRightArm = relaxedArm
     val relaxedLeftForearm = if (isValveBiped) 0f else 8f
     val relaxedRightForearm = if (isValveBiped) 0f else -8f
 
@@ -406,9 +427,34 @@ private fun animateProceduralRig(
         "head",
         x = talking * talkSecondary * 1.8f + reacting * -3f,
         y = weightShift * 1.5f + talking * talkPrimary * 2.2f,
-        z = reacting * (4f + breath * 2f) + dancing * -danceHalf * 3f,
+        z = headTiltDegrees + reacting * (4f + breath * 2f) + dancing * -danceHalf * 3f,
     )
-    pose("jaw", x = jawOpen.coerceIn(0f, 1f) * 13f)
+    // Bone lip sync: none of the shipped rigs has named viseme morphs, but
+    // every one has a real jaw bone. Smooth toward the TTS target so word
+    // timing reads as speech instead of a snapping hinge.
+    val jaw = motionState.smoothJaw(jawOpen.coerceIn(0f, 1f), frameTimeNanos)
+    if (isCharacterCreator) {
+        // CC facial space is X-forward/Y-up/Z-left, so the jaw hinges on Z.
+        // Rotating X (the MakeHuman axis) did nothing visible on device.
+        pose("jaw", z = jaw * 22f)
+    } else {
+        pose("jaw", x = jaw * 16f)
+    }
+    if (supportsBlink) {
+        // MakeHuman eyelids: orbicularis03 is the upper lid, 04 the lower,
+        // both hinged at the eyeball centre. A short blink every ~3.7 s,
+        // offset per instance so a picker grid doesn't blink in unison.
+        val blink = blinkAmount(seconds + (System.identityHashCode(motionState) and 0xffff) / 65535f * 3.7f)
+        if (blink > 0f) {
+            pose("orbicularis03.L", x = -blink * 28f)
+            pose("orbicularis03.R", x = -blink * 28f)
+            pose("orbicularis04.L", x = blink * 8f)
+            pose("orbicularis04.R", x = blink * 8f)
+        } else {
+            pose("orbicularis03.L"); pose("orbicularis03.R")
+            pose("orbicularis04.L"); pose("orbicularis04.R")
+        }
+    }
     if (resolveName("jaw") == null) {
         val mouthName = nodes.keys.firstOrNull { it.contains("hhp227_mouth", ignoreCase = true) }
         val mouth = mouthName?.let(nodes::get)
@@ -418,6 +464,13 @@ private fun animateProceduralRig(
         }
     }
     return motion
+}
+
+/** 0 = eyes open, 1 = closed; ~160 ms blink every 3.7 s. */
+private fun blinkAmount(seconds: Float): Float {
+    val phase = seconds % 3.7f
+    if (phase > 0.16f) return 0f
+    return kotlin.math.sin(phase / 0.16f * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
 }
 
 private val RIG_BONE_ALIASES = mapOf(
@@ -443,7 +496,7 @@ private val RIG_BONE_ALIASES = mapOf(
     "jaw" to listOf("jaw", "Jaw", "mixamorig:Jaw", "CC_Base_JawRoot_040"),
 )
 
-private data class RigMotionFrame(
+internal data class RigMotionFrame(
     val weights: FloatArray = FloatArray(CharacterAnimationController.AvatarAction.entries.size),
     val rootX: Float = 0f,
     val rootY: Float = 0f,
@@ -514,7 +567,7 @@ private fun applyAuthoredRigPose(
     }
 }
 
-private class RigMotionState {
+internal class RigMotionState {
     private val weights = FloatArray(CharacterAnimationController.AvatarAction.entries.size)
     private var lastFrameNanos = 0L
     private var rootX = 0f
@@ -526,6 +579,20 @@ private class RigMotionState {
     private var destination: StageDestination? = null
     private var settledInteraction = SceneInteraction.FLOOR
     private var manuallyPlaced = false
+
+    private var jawValue = 0f
+    private var lastJawNanos = 0L
+
+    fun smoothJaw(target: Float, frameTimeNanos: Long): Float {
+        val dt = if (lastJawNanos == 0L) 0.016f else
+            ((frameTimeNanos - lastJawNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+        lastJawNanos = frameTimeNanos
+        // Open fast, close a touch slower: that asymmetry is what makes
+        // jaw-only lip sync look like talking.
+        val rate = if (target > jawValue) 22f else 14f
+        jawValue += (target - jawValue) * (1f - kotlin.math.exp(-dt * rate))
+        return jawValue
+    }
 
     fun navigateTo(normalizedX: Float, normalizedY: Float) {
         val x = normalizedX.coerceIn(0f, 1f)
@@ -662,7 +729,7 @@ private data class StageDestination(
 
 private fun Float3.scaledBy(value: Float) = Float3(x * value, y * value, z * value)
 
-private enum class SceneInteraction {
+internal enum class SceneInteraction {
     FLOOR,
     BED,
     CHAIR,

@@ -48,12 +48,21 @@ class AvatarAssetRepository @Inject constructor(
             )
         }
 
-        if (assetExists(template.modelAssetPath)) {
-            return AvatarAvailability(
+        when (val bundled = validateBundledAsset(template)) {
+            BundledAssetCheck.Valid -> return AvatarAvailability(
                 source = AvatarModelSource.BundledAsset(template.modelAssetPath),
                 canDownload = false,
                 statusMessage = null,
             )
+            is BundledAssetCheck.Invalid -> return AvatarAvailability(
+                source = AvatarModelSource.ProceduralFallback(reason = bundled.reason),
+                canDownload = false,
+                // Honest error, never a silent placeholder: a pointer or
+                // truncated model is a broken build and should read as one.
+                statusMessage = "This build's 3D model for ${template.displayName} is damaged " +
+                    "(${bundled.reason}). Please reinstall or update the app.",
+            )
+            BundledAssetCheck.Missing -> Unit // fall through to download / not-bundled handling
         }
 
         if (template.deliveryMode == AvatarDeliveryMode.ON_DEMAND && template.remoteModelUrl != null) {
@@ -157,7 +166,55 @@ class AvatarAssetRepository @Inject constructor(
 
     private fun downloadedModelFile(template: VisualTemplate): File? {
         val file = File(downloadDir, template.downloadFileName)
-        return file.takeIf { it.exists() && it.length() > 0L }
+        return file.takeIf { it.exists() && it.length() > 0L && hasGltfMagic { it.inputStream() } }
+    }
+
+    private sealed interface BundledAssetCheck {
+        data object Valid : BundledAssetCheck
+        data object Missing : BundledAssetCheck
+        data class Invalid(val reason: String) : BundledAssetCheck
+    }
+
+    /**
+     * A bundled model only counts when it is really a GLB. The old check
+     * ("the asset opens") happily accepted 132-byte Git LFS pointers, which
+     * is how the placeholder card shipped: Filament got text, returned null,
+     * and nothing anywhere said why.
+     */
+    private fun validateBundledAsset(template: VisualTemplate): BundledAssetCheck {
+        val descriptor = runCatching { context.assets.openFd(template.modelAssetPath) }.getOrNull()
+        // openFd fails for compressed assets; fall back to reading the header.
+        val sizeBytes = descriptor?.use { it.length }
+        val header = runCatching {
+            context.assets.open(template.modelAssetPath).use { it.readUpTo(64) }
+        }.getOrNull() ?: return BundledAssetCheck.Missing
+        if (header.decodeToString().startsWith("version https://git-lfs.github.com")) {
+            return BundledAssetCheck.Invalid("the model file is a Git LFS pointer, not the model")
+        }
+        if (header.size < 4 || header.copyOf(4).decodeToString() != "glTF") {
+            return BundledAssetCheck.Invalid("the model file isn't a valid glTF binary")
+        }
+        if (sizeBytes != null && sizeBytes != template.expectedSizeBytes) {
+            return BundledAssetCheck.Invalid(
+                "the model file is $sizeBytes bytes, expected ${template.expectedSizeBytes}",
+            )
+        }
+        return BundledAssetCheck.Valid
+    }
+
+    private fun hasGltfMagic(open: () -> java.io.InputStream): Boolean = runCatching {
+        open().use { it.readUpTo(4).decodeToString() == "glTF" }
+    }.getOrDefault(false)
+
+    private fun java.io.InputStream.readUpTo(count: Int): ByteArray {
+        val buffer = ByteArray(count)
+        var read = 0
+        while (read < count) {
+            val n = read(buffer, read, count - read)
+            if (n <= 0) break
+            read += n
+        }
+        return buffer.copyOf(read)
     }
 
     private fun assetExists(assetPath: String): Boolean =
