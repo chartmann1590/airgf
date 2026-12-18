@@ -23,6 +23,11 @@ class TtsManager @Inject constructor(
 ) {
     private var tts: TextToSpeech? = null
     private var initStarted = false
+    // A reply asked for while the engine is still starting. It used to be
+    // dropped on the floor — and onDone never fired, which left a call
+    // stuck on "Speaking..." forever.
+    private var pendingSpeak: (() -> Unit)? = null
+    private var pendingSpeakOnDone: (() -> Unit)? = null
     private var pendingVoiceOption: VoiceOption? = null
     private var currentVoiceOption: VoiceOption = VoiceOption.SOFT
     private var presentation: CompanionPresentation = CompanionPresentation.FEMININE
@@ -41,15 +46,28 @@ class TtsManager @Inject constructor(
 
         tts = TextToSpeech(context) { status ->
             if (status != TextToSpeech.SUCCESS) {
+                Log.w(TAG, "Text-to-speech engine failed to start (status $status)")
                 _isReady.value = false
+                // Let the next request try a fresh engine instead of
+                // remembering one failure for the whole session.
+                initStarted = false
+                tts = null
+                pendingSpeak = null
+                pendingSpeakOnDone?.invoke()
+                pendingSpeakOnDone = null
                 return@TextToSpeech
             }
             tts?.language = Locale.US
             _isReady.value = true
+            Log.i(TAG, "Text-to-speech ready, engine=${tts?.defaultEngine}")
             pendingVoiceOption?.let { option ->
                 applyVoice(option)
                 pendingVoiceOption = null
             }
+            val queued = pendingSpeak
+            pendingSpeak = null
+            pendingSpeakOnDone = null
+            queued?.invoke()
         }
     }
 
@@ -77,37 +95,95 @@ class TtsManager @Inject constructor(
         tts?.setSpeechRate(speechSpeed)
     }
 
+    /**
+     * Speaks [text], queueing it if the engine is still starting.
+     *
+     * [onDone] always fires exactly once — when speech finishes, and also
+     * when it can't happen at all (no engine, empty text, the engine
+     * rejecting the request). Callers drive real state off it, so a silent
+     * return here is a stuck screen there. The one exception is [stop]:
+     * whoever interrupted already decided what happens next.
+     */
     fun speak(
         text: String,
         onWordStart: (word: String) -> Unit,
         onDone: () -> Unit = {},
     ) {
-        ensureInitialized()
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-
-        val engine = tts ?: return
-        val utteranceId = UUID.randomUUID().toString()
-        val listener = TtsTimingListener(
-            text = trimmed,
-            utteranceId = utteranceId,
-            onStart = { _isSpeaking.value = true },
-            onWordStart = onWordStart,
-            onDone = {
-                _isSpeaking.value = false
-                onDone()
-            },
-            onError = {
-                _isSpeaking.value = false
-                onDone()
-            },
-        )
-        engine.setOnUtteranceProgressListener(listener)
-
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+        if (trimmed.isEmpty()) {
+            onDone()
+            return
         }
-        engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        ensureInitialized()
+        if (!_isReady.value) {
+            if (tts == null) {
+                onDone()
+                return
+            }
+            // Only the newest reply matters; release the one it replaces.
+            pendingSpeakOnDone?.invoke()
+            pendingSpeak = { speakNow(trimmed, onWordStart, onDone) }
+            pendingSpeakOnDone = onDone
+            return
+        }
+        speakNow(trimmed, onWordStart, onDone)
+    }
+
+    private fun speakNow(text: String, onWordStart: (String) -> Unit, onDone: () -> Unit) {
+        val engine = tts
+        if (engine == null || !_isReady.value) {
+            onDone()
+            return
+        }
+        val chunks = chunkForSpeech(text, TextToSpeech.getMaxSpeechInputLength())
+        if (chunks.isEmpty()) {
+            onDone()
+            return
+        }
+        val chunksById = chunks.associateBy { UUID.randomUUID().toString() }
+        // associateBy keeps insertion order, so the last key is the last chunk.
+        val lastId = chunksById.keys.last()
+        engine.setOnUtteranceProgressListener(
+            TtsTimingListener(
+                chunksByUtteranceId = chunksById,
+                lastUtteranceId = lastId,
+                onStart = {
+                    _isSpeaking.value = true
+                    Log.i(TAG, "Speaking ${text.length} chars in ${chunks.size} chunk(s)")
+                },
+                onWordStart = onWordStart,
+                onDone = {
+                    _isSpeaking.value = false
+                    Log.i(TAG, "Finished speaking")
+                    onDone()
+                },
+                onError = {
+                    _isSpeaking.value = false
+                    Log.w(TAG, "Speech failed partway through")
+                    onDone()
+                },
+                onStopped = { _isSpeaking.value = false },
+            ),
+        )
+
+        var accepted = false
+        chunksById.entries.forEachIndexed { index, (utteranceId, chunk) ->
+            val params = Bundle().apply {
+                putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+            }
+            val result = engine.speak(
+                chunk,
+                if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                params,
+                utteranceId,
+            )
+            if (result == TextToSpeech.SUCCESS) accepted = true
+        }
+        if (!accepted) {
+            Log.w(TAG, "Engine rejected the speech request")
+            _isSpeaking.value = false
+            onDone()
+        }
     }
 
     fun previewVoice(voiceOption: VoiceOption, sampleText: String = PREVIEW_TEXT) {
@@ -116,6 +192,9 @@ class TtsManager @Inject constructor(
     }
 
     fun stop() {
+        // A reply still waiting on engine startup counts as interrupted too.
+        pendingSpeak = null
+        pendingSpeakOnDone = null
         tts?.stop()
         _isSpeaking.value = false
     }
@@ -127,6 +206,8 @@ class TtsManager @Inject constructor(
         _isReady.value = false
         _isSpeaking.value = false
         pendingVoiceOption = null
+        pendingSpeak = null
+        pendingSpeakOnDone = null
     }
 
     private fun applyVoice(voiceOption: VoiceOption) {

@@ -253,7 +253,7 @@ class CallViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     phase = CallPhase.Error,
-                    error = "Model not downloaded. Please complete model download in setup.",
+                    error = "She's offline — the AI model isn't on this device yet. Open chat to download it, then call again.",
                 )
             }
             return false
@@ -265,7 +265,8 @@ class CallViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     phase = CallPhase.Error,
-                    error = "AI model is not ready yet.",
+                    error = (llmEngine.state.value as? LlmEngine.LlmState.Error)?.message
+                        ?: "She's offline right now. Open chat to see what the model needs.",
                 )
             }
         }
@@ -282,12 +283,12 @@ class CallViewModel @Inject constructor(
 
     private suspend fun generateIntroThenListen() {
         val activeSession = session ?: return
-        val draft = buildString {
+        val draft = com.airgf.app.llm.cleanModelReply(buildString {
             activeSession.sendMessage(
                 "Open this voice call with a fresh, natural one-sentence greeting. " +
                     "Do not reuse a stock greeting and do not mention this instruction.",
             ).collect { append(it) }
-        }
+        })
         if (contentSafetyPolicy.classify(draft).allowed) {
             speakText(draft, listenAfter = true)
         } else {

@@ -235,7 +235,10 @@ fun GfAvatar(
     gfName: String,
     visualTemplate: VisualTemplate?,
     modifier: Modifier = Modifier,
-    showOnlineIndicator: Boolean = true,
+    // Null by default: an avatar next to an old message has no business
+    // claiming she's online. Headers that know the engine state pass the
+    // real colour from companionStatus().
+    statusDotColor: Color? = null,
     prefer3dPreview: Boolean = false,
 ) {
     Box(modifier = modifier.size(40.dp)) {
@@ -267,14 +270,14 @@ fun GfAvatar(
                 }
             }
         }
-        if (showOnlineIndicator) {
+        if (statusDotColor != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .offset(x = 2.dp, y = 2.dp)
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF4CAF50))
+                    .background(statusDotColor)
                     .border(1.5.dp, SurfaceContainerHigh, CircleShape),
             )
         }

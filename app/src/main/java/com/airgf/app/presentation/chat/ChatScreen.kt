@@ -1,6 +1,12 @@
 package com.airgf.app.presentation.chat
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +50,8 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
@@ -66,6 +74,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,9 +84,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -87,6 +99,8 @@ import com.airgf.app.core.navigation.Route
 import com.airgf.app.domain.model.Message
 import com.airgf.app.llm.LlmEngine
 import com.airgf.app.presentation.components.ChatBubble
+import com.airgf.app.presentation.components.CompanionStatus
+import com.airgf.app.presentation.components.companionStatus
 import com.airgf.app.presentation.components.ChatDateDivider
 import com.airgf.app.presentation.components.GfAvatar
 import com.airgf.app.presentation.components.GlassPanel
@@ -121,6 +135,16 @@ fun ChatScreen(
     var isInputFocused by remember { mutableStateOf(false) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var pendingReport by remember { mutableStateOf<Message?>(null) }
+    val context = LocalContext.current
+    val status = companionStatus(
+        llmState = uiState.llmState,
+        isInitializing = uiState.isInitializing,
+        modelMissing = uiState.modelMissing,
+        modelDownloadPercent = uiState.modelDownloadPercent,
+    )
+    // Survives the activity being recreated while the camera app is in front.
+    var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val pickMediaLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -128,11 +152,47 @@ fun ChatScreen(
         uri?.let { viewModel.onImagePicked(it) }
     }
 
+    // TakePicture hands off to the user's camera app, so Amoura needs no
+    // CAMERA permission of its own. The photo comes back through our
+    // FileProvider and then follows exactly the gallery path.
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
-        if (success) {
-            // Camera capture handled via temp URI
+        val uri = pendingCameraUri?.let(Uri::parse)
+        val file = pendingCameraPath?.let(::File)
+        pendingCameraUri = null
+        pendingCameraPath = null
+        if (success && uri != null && (file?.length() ?: 0L) > 0L) {
+            viewModel.onCameraCaptured(uri)
+        } else {
+            file?.delete()
+            if (success) {
+                scope.launch { snackbarHostState.showSnackbar("The camera didn't save a photo. Try again.") }
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.startVoiceInput() else viewModel.onVoicePermissionDenied()
+    }
+
+    val onMicClick: () -> Unit = {
+        when (uiState.voicePhase) {
+            VoiceInputPhase.Listening -> viewModel.finishVoiceInput()
+            VoiceInputPhase.Processing -> Unit
+            VoiceInputPhase.Idle -> {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    viewModel.startVoiceInput()
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
         }
     }
 
@@ -184,6 +244,7 @@ fun ChatScreen(
                 ChatTopBar(
                     gfName = gfName,
                     visualTemplate = uiState.gfProfile?.visualTemplate,
+                    status = status,
                     ttsEnabled = uiState.ttsEnabled,
                     isSpeaking = uiState.isSpeaking,
                     onToggleTts = viewModel::toggleTtsEnabled,
@@ -218,28 +279,74 @@ fun ChatScreen(
                                 )
                             },
                             onCameraClick = {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Camera capture coming soon. Use gallery for now.")
-                                }
                                 viewModel.dismissAttachmentOptions()
+                                val capture = createCameraCapture(context)
+                                if (capture == null) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Couldn't prepare a file for the photo.")
+                                    }
+                                } else {
+                                    pendingCameraUri = capture.first.toString()
+                                    pendingCameraPath = capture.second.absolutePath
+                                    try {
+                                        cameraLauncher.launch(capture.first)
+                                    } catch (_: ActivityNotFoundException) {
+                                        capture.second.delete()
+                                        pendingCameraUri = null
+                                        pendingCameraPath = null
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("No camera app on this device. Gallery still works.")
+                                        }
+                                    }
+                                }
                             },
                             onDismiss = viewModel::dismissAttachmentOptions,
+                        )
+                    }
+
+                    if (uiState.isSpeaking) {
+                        SpeakingBar(gfName = gfName, onStop = viewModel::stopSpeaking)
+                    }
+
+                    uiState.voiceNotice?.let { notice ->
+                        VoiceNoticePanel(
+                            notice = notice,
+                            onOpenSettings = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null),
+                                        ),
+                                    )
+                                }
+                            },
+                            onDismiss = viewModel::dismissVoiceNotice,
+                        )
+                    }
+
+                    if (uiState.voicePhase != VoiceInputPhase.Idle) {
+                        ListeningPanel(
+                            phase = uiState.voicePhase,
+                            partial = uiState.voicePartial,
+                            levelDb = uiState.voiceLevel,
+                            onCancel = viewModel::cancelVoiceInput,
+                            onDone = viewModel::finishVoiceInput,
                         )
                     }
 
                     ChatInputBar(
                         inputText = uiState.inputText,
                         isGenerating = uiState.isGenerating || uiState.llmState !is LlmEngine.LlmState.Ready,
+                        // Dictation doesn't need the model, so the mic stays
+                        // usable while she's offline; only a reply in flight
+                        // blocks it, since that reply is about to be spoken.
+                        micEnabled = !uiState.isGenerating,
+                        voicePhase = uiState.voicePhase,
                         onInputChange = viewModel::onInputChange,
                         onInputFocusChanged = { isInputFocused = it },
                         onSend = viewModel::sendMessage,
-                        onVoiceInputClick = {
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    "Voice input is not available yet. Type a message or use TTS for replies.",
-                                )
-                            }
-                        },
+                        onVoiceInputClick = onMicClick,
                         onAttachImage = viewModel::toggleAttachmentOptions,
                         hasPendingImage = uiState.pendingImageUri != null,
                     )
@@ -403,6 +510,7 @@ private fun ImagePreviewDialog(
 private fun ChatTopBar(
     gfName: String,
     visualTemplate: com.airgf.app.domain.model.VisualTemplate?,
+    status: CompanionStatus,
     ttsEnabled: Boolean,
     isSpeaking: Boolean,
     onToggleTts: () -> Unit,
@@ -428,6 +536,7 @@ private fun ChatTopBar(
                 gfName = gfName,
                 visualTemplate = visualTemplate,
                 prefer3dPreview = true,
+                statusDotColor = status.dotColor,
             )
 
             Column(
@@ -445,10 +554,10 @@ private fun ChatTopBar(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF4CAF50)),
+                            .background(status.dotColor),
                     )
                     Text(
-                        text = "Online",
+                        text = status.label,
                         modifier = Modifier.padding(start = 6.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = OnSurfaceVariant,
@@ -599,6 +708,8 @@ private fun AttachmentOptionsSheet(
 private fun ChatInputBar(
     inputText: String,
     isGenerating: Boolean,
+    micEnabled: Boolean,
+    voicePhase: VoiceInputPhase,
     onInputChange: (String) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
     onSend: () -> Unit,
@@ -636,8 +747,34 @@ private fun ChatInputBar(
                 onFocusChanged = onInputFocusChanged,
             )
 
-            IconButton(onClick = onVoiceInputClick) {
-                Icon(Icons.Outlined.Mic, contentDescription = "Voice input", tint = OnSurfaceVariant)
+            IconButton(
+                onClick = onVoiceInputClick,
+                enabled = micEnabled && voicePhase != VoiceInputPhase.Processing,
+                modifier = if (voicePhase == VoiceInputPhase.Listening) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(PrimaryContainer)
+                } else {
+                    Modifier
+                },
+            ) {
+                Icon(
+                    imageVector = if (voicePhase == VoiceInputPhase.Listening) {
+                        Icons.Outlined.Stop
+                    } else {
+                        Icons.Outlined.Mic
+                    },
+                    contentDescription = if (voicePhase == VoiceInputPhase.Listening) {
+                        "Finish voice input"
+                    } else {
+                        "Voice input"
+                    },
+                    tint = when {
+                        voicePhase == VoiceInputPhase.Listening -> OnSurface
+                        micEnabled -> OnSurfaceVariant
+                        else -> OnSurfaceVariant.copy(alpha = 0.4f)
+                    },
+                )
             }
 
             IconButton(
@@ -833,3 +970,185 @@ private fun ModelStatusBanner(
         }
     }
 }
+
+/**
+ * The mic, while it's open. The transcript streams into the composer below
+ * this panel as the recognizer hears it, so what's on screen is exactly what
+ * will be sent — after the user reads it and taps send themselves.
+ */
+@Composable
+private fun ListeningPanel(
+    phase: VoiceInputPhase,
+    partial: String,
+    levelDb: Float,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    // SpeechRecognizer reports roughly -2 dB for silence and 10 dB for loud.
+    val level = ((levelDb + 2f) / 12f).coerceIn(0f, 1f)
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        cornerRadius = 20.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(52.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (phase == VoiceInputPhase.Listening) {
+                        Box(
+                            modifier = Modifier
+                                .size((34 + 18 * level).dp)
+                                .clip(CircleShape)
+                                .background(PrimaryContainer.copy(alpha = 0.25f + 0.35f * level)),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(PrimaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = OnSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = if (phase == VoiceInputPhase.Listening) "Listening…" else "Finishing up…",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = OnSurface,
+                    )
+                    Text(
+                        text = partial.ifBlank {
+                            if (phase == VoiceInputPhase.Listening) {
+                                "Speak now. Your words land in the message box to edit — nothing sends on its own."
+                            } else {
+                                "Turning that into text."
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (partial.isBlank()) OnSurfaceVariant else OnSurface,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (phase == VoiceInputPhase.Processing) {
+                    CircularProgressIndicator(color = Primary, modifier = Modifier.size(20.dp))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onCancel) { Text("Cancel", color = OnSurfaceVariant) }
+                TextButton(
+                    onClick = onDone,
+                    enabled = phase == VoiceInputPhase.Listening,
+                ) {
+                    Text(
+                        "Done",
+                        color = if (phase == VoiceInputPhase.Listening) Primary else OnSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A voice problem the user has to act on, kept on screen instead of toasted away. */
+@Composable
+private fun VoiceNoticePanel(
+    notice: VoiceNotice,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        cornerRadius = 20.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.MicOff, contentDescription = null, tint = Primary)
+                Text(
+                    text = notice.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text("Dismiss", color = OnSurfaceVariant) }
+                if (notice.offerAppSettings) {
+                    TextButton(onClick = onOpenSettings) { Text("Open settings", color = Primary) }
+                }
+            }
+        }
+    }
+}
+
+/** Visible only while a reply is being read aloud, so stopping it is one tap. */
+@Composable
+private fun SpeakingBar(gfName: String, onStop: () -> Unit) {
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        cornerRadius = 20.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.VolumeUp,
+                contentDescription = null,
+                tint = Primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "$gfName is speaking…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp),
+            )
+            TextButton(onClick = onStop) { Text("Stop", color = Primary) }
+        }
+    }
+}
+
+/**
+ * A file for the camera app to write into, plus the FileProvider URI that
+ * grants it exactly that one file. Matches the camera_captures path already
+ * declared in res/xml/file_paths.xml.
+ */
+private fun createCameraCapture(context: Context): Pair<Uri, File>? = runCatching {
+    val dir = File(context.filesDir, "images/camera").apply { mkdirs() }
+    val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    uri to file
+}.getOrNull()

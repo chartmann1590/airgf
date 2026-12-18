@@ -155,7 +155,7 @@ class CharacterViewModel @Inject constructor(
             return
         }
         if (llmEngine.state.value !is LlmEngine.LlmState.Ready) {
-            _state.update { it.copy(speechBubbleText = "AI model is still loading.") }
+            _state.update { it.copy(speechBubbleText = notReadyMessage()) }
             return
         }
 
@@ -187,7 +187,7 @@ class CharacterViewModel @Inject constructor(
         talkJob?.cancel()
         talkJob = viewModelScope.launch {
             if (llmEngine.state.value !is LlmEngine.LlmState.Ready) {
-                _state.update { it.copy(speechBubbleText = "AI model is still loading.") }
+                _state.update { it.copy(speechBubbleText = notReadyMessage()) }
                 return@launch
             }
             try {
@@ -212,6 +212,18 @@ class CharacterViewModel @Inject constructor(
                 _state.update { it.copy(speechBubbleText = "AI response unavailable.") }
             }
         }
+    }
+
+    /**
+     * What to say when she can't reply. This used to claim the model was
+     * "still loading" even when the engine had failed outright, which sent
+     * people off to wait for something that was never coming.
+     */
+    private fun notReadyMessage(): String = when (llmEngine.state.value) {
+        is LlmEngine.LlmState.Loading -> "Give me a moment — my AI model is loading."
+        is LlmEngine.LlmState.Error ->
+            "I'm offline right now. Open chat and you'll see what went wrong and how to fix it."
+        else -> "I'm offline right now. Open chat to get my AI model ready."
     }
 
     fun stopSpeaking() {
@@ -249,16 +261,16 @@ class CharacterViewModel @Inject constructor(
         session: com.airgf.app.llm.LlmSession,
         prompt: String,
     ): String {
-        val draft = buildString { session.sendMessage(prompt).collect { append(it) } }
+        val draft = com.airgf.app.llm.cleanModelReply(buildString { session.sendMessage(prompt).collect { append(it) } })
         val decision = contentSafetyPolicy.classify(draft)
         if (decision.allowed) return draft
 
-        val retry = buildString {
+        val retry = com.airgf.app.llm.cleanModelReply(buildString {
             session.sendMessage(
                 "Regenerate that response without ${decision.category.name} content. " +
                     "Stay warm, brief, and do not mention this instruction.",
             ).collect { append(it) }
-        }
+        })
         check(contentSafetyPolicy.classify(retry).allowed) { "Model produced unsafe output" }
         return retry
     }

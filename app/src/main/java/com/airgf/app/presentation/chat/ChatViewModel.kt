@@ -27,6 +27,9 @@ import com.airgf.app.domain.usecase.RetrieveMemoriesUseCase
 import com.airgf.app.llm.LlmEngine
 import com.airgf.app.llm.LlmSession
 import com.airgf.app.tts.LipSyncBridge
+import com.airgf.app.speech.SpeechRecognizerManager
+import com.airgf.app.speech.mergeVoiceTranscript
+import com.airgf.app.speech.voiceInputPrefix
 import com.airgf.app.tts.TtsManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -37,6 +40,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+enum class VoiceInputPhase { Idle, Listening, Processing }
+
+/** A voice problem worth keeping on screen until the user deals with it. */
+data class VoiceNotice(
+    val message: String,
+    val offerAppSettings: Boolean = false,
+)
 
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
@@ -59,6 +70,12 @@ data class ChatUiState(
     val isSubscribed: Boolean = false,
     val modelMissing: Boolean = false,
     val modelDownloadPercent: Int? = null,
+    val voicePhase: VoiceInputPhase = VoiceInputPhase.Idle,
+    /** Live transcript while the mic is open; also mirrored into [inputText]. */
+    val voicePartial: String = "",
+    /** Microphone level in dB, for the listening indicator. */
+    val voiceLevel: Float = 0f,
+    val voiceNotice: VoiceNotice? = null,
 )
 
 @HiltViewModel
@@ -79,6 +96,7 @@ class ChatViewModel @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val getEffectiveSpicyModeUseCase: GetEffectiveSpicyModeUseCase,
     private val consentManager: ConsentManager,
+    private val speechRecognizerManager: SpeechRecognizerManager,
 ) : ViewModel() {
 
     val canRequestAds: Boolean get() = consentManager.canRequestAds
@@ -91,6 +109,9 @@ class ChatViewModel @Inject constructor(
     private var sendJob: Job? = null
     private var visemeJob: Job? = null
     private var hasObservedProfileState = false
+    // Text already in the composer when the mic opened. Dictation appends
+    // to it, and cancelling puts exactly this back.
+    private var voicePrefix = ""
 
     init {
         viewModelScope.launch {
@@ -256,10 +277,14 @@ class ChatViewModel @Inject constructor(
                 pendingImageUri = null,
                 pendingImageBitmap = null,
                 pendingImagePath = null,
+                voicePhase = VoiceInputPhase.Idle,
+                voicePartial = "",
+                voiceLevel = 0f,
             )
         }
 
         ttsManager.stop()
+        speechRecognizerManager.cancelListening()
 
         sendJob?.cancel()
         sendJob = viewModelScope.launch {
@@ -382,6 +407,144 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+
+    // ---------------------------------------------------------------- voice
+
+    /**
+     * Opens the mic for dictation. The caller has already secured
+     * RECORD_AUDIO; everything after that — recognizer choice, partials,
+     * errors — lives here and in [SpeechRecognizerManager].
+     *
+     * The transcript lands in the composer as it arrives and stays there to
+     * edit. Nothing sends itself.
+     */
+    fun startVoiceInput() {
+        if (_state.value.voicePhase != VoiceInputPhase.Idle) return
+        if (!speechRecognizerManager.isAvailable()) {
+            _state.update {
+                it.copy(
+                    voiceNotice = VoiceNotice(
+                        "Speech recognition isn't available on this device, so the mic can't work here. " +
+                            "You can still type, and replies can still be read aloud.",
+                    ),
+                )
+            }
+            return
+        }
+        // She shouldn't talk over the user, and the mic shouldn't transcribe her.
+        stopSpeaking()
+        voicePrefix = voiceInputPrefix(_state.value.inputText)
+        _state.update {
+            it.copy(
+                voicePhase = VoiceInputPhase.Listening,
+                voicePartial = "",
+                voiceLevel = 0f,
+                voiceNotice = null,
+                error = null,
+            )
+        }
+        speechRecognizerManager.startListening(
+            onReady = {},
+            onBeginning = {},
+            onEnd = {
+                _state.update {
+                    if (it.voicePhase == VoiceInputPhase.Listening) {
+                        it.copy(voicePhase = VoiceInputPhase.Processing, voiceLevel = 0f)
+                    } else {
+                        it
+                    }
+                }
+            },
+            onResult = { transcript ->
+                _state.update {
+                    it.copy(
+                        voicePhase = VoiceInputPhase.Idle,
+                        voicePartial = "",
+                        voiceLevel = 0f,
+                        inputText = mergeVoiceTranscript(voicePrefix, transcript),
+                    )
+                }
+            },
+            onError = { error ->
+                val partial = _state.value.voicePartial
+                _state.update {
+                    it.copy(
+                        voicePhase = VoiceInputPhase.Idle,
+                        voicePartial = "",
+                        voiceLevel = 0f,
+                        // Words the recognizer did hear are worth more than a
+                        // clean error. Keep them in the composer to edit.
+                        inputText = if (partial.isBlank()) it.inputText else mergeVoiceTranscript(voicePrefix, partial),
+                        error = if (partial.isNotBlank() || !error.recoverable) null else error.message,
+                        voiceNotice = if (error.recoverable) {
+                            null
+                        } else {
+                            VoiceNotice(
+                                message = error.message,
+                                offerAppSettings = error.code == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                            )
+                        },
+                    )
+                }
+            },
+            onPartial = { partial ->
+                _state.update {
+                    if (it.voicePhase == VoiceInputPhase.Idle) {
+                        it
+                    } else {
+                        it.copy(
+                            voicePartial = partial,
+                            inputText = mergeVoiceTranscript(voicePrefix, partial),
+                        )
+                    }
+                }
+            },
+            onLevel = { level ->
+                _state.update {
+                    if (it.voicePhase == VoiceInputPhase.Listening) it.copy(voiceLevel = level) else it
+                }
+            },
+        )
+    }
+
+    /** Done talking: finish with what's been heard and keep the transcript. */
+    fun finishVoiceInput() {
+        if (_state.value.voicePhase != VoiceInputPhase.Listening) return
+        _state.update { it.copy(voicePhase = VoiceInputPhase.Processing, voiceLevel = 0f) }
+        speechRecognizerManager.stopListening()
+    }
+
+    /** Throws the dictation away and restores the composer as it was. */
+    fun cancelVoiceInput() {
+        if (_state.value.voicePhase == VoiceInputPhase.Idle) return
+        speechRecognizerManager.cancelListening()
+        _state.update {
+            it.copy(
+                voicePhase = VoiceInputPhase.Idle,
+                voicePartial = "",
+                voiceLevel = 0f,
+                inputText = voicePrefix.trimEnd(),
+            )
+        }
+    }
+
+    fun onVoicePermissionDenied() {
+        _state.update {
+            it.copy(
+                voicePhase = VoiceInputPhase.Idle,
+                voiceNotice = VoiceNotice(
+                    message = "The microphone is off for Amoura, so voice input can't listen. " +
+                        "Turn it on in Android settings, or keep typing.",
+                    offerAppSettings = true,
+                ),
+            )
+        }
+    }
+
+    fun dismissVoiceNotice() {
+        _state.update { it.copy(voiceNotice = null) }
+    }
+
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
@@ -448,6 +611,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         sendJob?.cancel()
         visemeJob?.cancel()
+        speechRecognizerManager.cancelListening()
         ttsManager.stop()
         runCatching { session?.close() }
         session = null

@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.airgf.app.llm.LlmEngine
 import com.airgf.app.presentation.components.AvatarRenderer
+import com.airgf.app.presentation.components.companionStatus
 import com.airgf.app.presentation.components.GfAvatar
 import com.airgf.app.presentation.components.GlassPanel
 import com.airgf.app.presentation.components.GradientBackground
@@ -147,10 +148,12 @@ private fun CallHeader(uiState: CallUiState) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val status = companionStatus(llmState = uiState.llmState)
         GfAvatar(
             gfName = gfName,
             visualTemplate = uiState.gfProfile?.visualTemplate,
             prefer3dPreview = true,
+            statusDotColor = status.dotColor,
         )
         Column(
             modifier = Modifier
@@ -163,7 +166,7 @@ private fun CallHeader(uiState: CallUiState) {
                 color = OnSurface,
             )
             Text(
-                text = "${uiState.phase.label()} - ${formatDuration(uiState.elapsedSeconds)}",
+                text = "${status.label} · ${uiState.phase.label()} - ${formatDuration(uiState.elapsedSeconds)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnSurfaceVariant,
             )
