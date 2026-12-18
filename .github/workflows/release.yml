@@ -26,6 +26,10 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # AGP 8.13.2 needs Gradle 8.13; the runner's default Gradle 9.x
+          # removed an internal API AGP uses, so builds fail without a pin.
+          gradle-version: '8.13'
 
       - name: Determine next version
         id: version
