@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +29,15 @@ class LlmEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val imageDescriptionService: ImageDescriptionService,
 ) {
+    @Volatile
     private var engine: Engine? = null
+
+    // Chat, calls and the proactive-message worker can all ask for the
+    // engine at once. Without this, a second initialize() released the
+    // engine the first had just made Ready, and the next createSession()
+    // crashed with "Engine not initialized".
+    private val initMutex = Mutex()
+    private val engineLock = Any()
 
     private val _state = MutableStateFlow<LlmState>(LlmState.Uninitialized)
     val state: StateFlow<LlmState> = _state.asStateFlow()
@@ -39,8 +49,8 @@ class LlmEngine @Inject constructor(
         data class Error(val message: String) : LlmState()
     }
 
-    suspend fun initialize(modelPath: String) {
-        if (_state.value is LlmState.Ready && engine != null) return
+    suspend fun initialize(modelPath: String) = initMutex.withLock {
+        if (_state.value is LlmState.Ready && engine != null) return@withLock
 
         _state.value = LlmState.Loading
         withContext(Dispatchers.IO) {
@@ -83,7 +93,7 @@ class LlmEngine @Inject constructor(
                     ),
                 )
                 newEngine.initialize()
-                engine = newEngine
+                synchronized(engineLock) { engine = newEngine }
                 _state.value = LlmState.Ready
                 Log.i(
                     "LlmEngine",
@@ -118,11 +128,16 @@ class LlmEngine @Inject constructor(
 
     private val activeSessions = ConcurrentHashMap<String, LlmSession>()
 
-    fun createSession(systemPrompt: String, history: List<DomainMessage>): LlmSession {
-        val activeEngine = engine ?: throw IllegalStateException("Engine not initialized")
+    // Native conversation setup can take seconds, so it never runs on the
+    // main thread (that was an ANR source).
+    suspend fun createSession(systemPrompt: String, history: List<DomainMessage>): LlmSession =
+        withContext(Dispatchers.IO) { createSessionInternal(systemPrompt, history) }
+
+    private fun createSessionInternal(systemPrompt: String, history: List<DomainMessage>): LlmSession {
         if (_state.value !is LlmState.Ready) {
             throw IllegalStateException("Engine is not ready")
         }
+        val activeEngine = engine ?: throw IllegalStateException("Engine not initialized")
 
         val initialMessages = history.map { message ->
             val content = when {
@@ -143,17 +158,22 @@ class LlmEngine @Inject constructor(
             }
         }
 
-        val conversation = activeEngine.createConversation(
-            ConversationConfig(
-                systemInstruction = Contents.of(systemPrompt),
-                initialMessages = initialMessages,
-                samplerConfig = SamplerConfig(
-                    topK = 40,
-                    topP = 0.95,
-                    temperature = 0.85,
+        val conversation = synchronized(engineLock) {
+            if (engine !== activeEngine) {
+                throw IllegalStateException("Engine was released")
+            }
+            activeEngine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(systemPrompt),
+                    initialMessages = initialMessages,
+                    samplerConfig = SamplerConfig(
+                        topK = 40,
+                        topP = 0.95,
+                        temperature = 0.85,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
         val sessionId = UUID.randomUUID().toString()
         val session = LlmSession(conversation, imageDescriptionService) { activeSessions.remove(sessionId) }
         activeSessions[sessionId] = session
@@ -168,8 +188,10 @@ class LlmEngine @Inject constructor(
     private fun releaseInternal() {
         activeSessions.values.toList().forEach { it.close() }
         activeSessions.clear()
-        engine?.close()
-        engine = null
+        synchronized(engineLock) {
+            engine?.close()
+            engine = null
+        }
     }
     companion object {
         // Keep in sync with litertlm-android in gradle/libs.versions.toml.
