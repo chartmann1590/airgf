@@ -11,6 +11,10 @@ on:
         description: 'Release notes (optional — commit messages used if omitted)'
         required: false
         default: ''
+      send_for_review:
+        description: 'Type "yes" when Play sends changes for review automatically (e.g. a removed app); otherwise the release waits in the Console'
+        required: false
+        default: ''
 
 jobs:
   publish:
@@ -131,6 +135,8 @@ jobs:
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           track: production
           status: completed
-          changesNotSentForReview: true
+          # Play refuses this flag when it sends changes for review on its own
+          # (no managed publishing, e.g. after a removal), and requires it otherwise.
+          changesNotSentForReview: ${{ github.event.inputs.send_for_review != 'yes' }}
           whatsNewDirectory: distribution/whatsnew
           mappingFile: app/build/outputs/mapping/release/mapping.txt
